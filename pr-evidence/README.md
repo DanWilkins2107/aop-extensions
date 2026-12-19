@@ -5,12 +5,12 @@ An AOP extension for reviewing prototypes, screenshots and recordings inside AOP
 Everything stays on your machine, under `AOP_HOME/ext-data/pr-evidence/<node>/`.
 
 ## What it adds
-- **Tools** for agents: `pr_evidence_upload` (a file's absolute path, and a caption) and `pr_evidence_list` (each file's verdict and comment).
-- **Routes** under `/api/ext/pr-evidence/nodes/:node/items`: list, upload (JSON, base64), serve a file, and set a verdict.
+- **Tools** for agents: `pr_evidence_upload` (a file's absolute path, and a caption), `pr_evidence_list` (each file's verdict and comment) and `pr_evidence_clear` (every file, or those whose names start with a prefix).
+- **Routes** under `/api/ext/pr-evidence/nodes/:node`: list, upload (JSON, base64; files over 8 MB go in parts to `/parts` first), clear, serve a file, and set a verdict.
 - **An Evidence panel** under a node's description. Images, videos and HTML prototypes show in place. Prototypes run in a sandboxed frame that can't reach AOP's API. **Post review** sends the verdicts to the node's messages, for the next agent to read.
 - **A stage prompt**, `pr-evidence:evidence.md`, telling an agent to capture and upload evidence.
 
-Files: png, jpg, gif, webp, svg, mp4, webm or html, up to 10 MB each. Uploading the same name again replaces the file and clears its verdict.
+Files: png, jpg, gif, webp, svg or html up to 10 MB each, and mp4 or webm up to 50 MB. Uploading the same name again replaces the file and clears its verdict. Nothing is deleted on its own: clear a node's evidence once it's done, for example from the stage that merges its work.
 
 ## Set up
 Clone it into a folder named `pr-evidence`, the extension's name, and list it in `config.yaml`:
