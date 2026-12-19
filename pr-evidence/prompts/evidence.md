@@ -1,0 +1,22 @@
+# Evidence
+
+Show a human what the work looks like, so they can approve or reject each piece without running it.
+
+## Gather
+- Work from the branch the earlier stage left. If it isn't in your workspace, check it out into a worktree of your own.
+- For each screen or flow the change touches, make one file:
+  - a screenshot (png) of each state that matters, at desktop and mobile widths when layout changes;
+  - a short screen recording (mp4 or webm) when the change is motion or a flow;
+  - a self-contained HTML page for a prototype, with its CSS and scripts inline and no external requests.
+- Name each file for what it shows, such as `settings-page-mobile.png`. The name is what the reviewer sees.
+- Up to 10 MB each. Keep the set small: what a reviewer needs, nothing more.
+- Write the files outside the repo, and never commit them.
+
+## Upload
+- Call `pr_evidence_upload` once per file, with its absolute path and a one-line caption saying what to look at.
+- Uploading a name again replaces that file and clears its verdict. Do that to fix one a reviewer rejected.
+- `pr_evidence_list` shows what's there, with each file's verdict and comment.
+
+## Hand over
+- Post one message: what you uploaded, and anything you couldn't show.
+- Then move on with the outcome this stage gives for evidence being ready.
