@@ -1,0 +1,78 @@
+// What the server, the agents' tools and the web page agree on.
+
+export type Kind = "image" | "video" | "html";
+
+export type Status = "approved" | "rejected";
+
+export interface Verdict {
+  status: Status;
+  /** Empty when the reviewer left none. */
+  comment: string;
+  at: string;
+}
+
+/** One file of evidence on a node. */
+export interface Item {
+  id: string;
+  /** Its file name as uploaded. Uploading the same name again replaces it. */
+  name: string;
+  kind: Kind;
+  mime: string;
+  size: number;
+  caption: string;
+  uploaded_at: string;
+  /** The agent run that uploaded it, if one did. */
+  run_id: string | null;
+  /** Null until reviewed. */
+  verdict: Verdict | null;
+}
+
+export interface UploadRequest {
+  name: string;
+  /** The file's bytes, base64. */
+  data: string;
+  caption?: string;
+}
+
+export interface VerdictRequest {
+  /** Null clears the verdict. */
+  status: Status | null;
+  comment?: string;
+}
+
+/** The largest file, decoded. AOP caps request bodies at 16 MB, and base64 adds a third. */
+export const MAX_BYTES = 10 * 1024 * 1024;
+
+/** Each file type taken, by extension. */
+export const TYPES: Record<string, { kind: Kind; mime: string }> = {
+  png: { kind: "image", mime: "image/png" },
+  jpg: { kind: "image", mime: "image/jpeg" },
+  jpeg: { kind: "image", mime: "image/jpeg" },
+  gif: { kind: "image", mime: "image/gif" },
+  webp: { kind: "image", mime: "image/webp" },
+  svg: { kind: "image", mime: "image/svg+xml" },
+  mp4: { kind: "video", mime: "video/mp4" },
+  webm: { kind: "video", mime: "video/webm" },
+  html: { kind: "html", mime: "text/html; charset=utf-8" },
+  htm: { kind: "html", mime: "text/html; charset=utf-8" },
+};
+
+/** The type of a file called `name`, or null if it isn't one taken. */
+export function typeOf(name: string): { kind: Kind; mime: string } | null {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? null : (TYPES[name.slice(dot + 1).toLowerCase()] ?? null);
+}
+
+/** Where the extension's routes are, below the API's prefix. */
+export const BASE = "/ext/pr-evidence";
+
+/** The message "Post review" sends: one line per reviewed file. */
+export function reviewText(items: Item[]): string {
+  const reviewed = items.filter((item) => item.verdict !== null);
+  const lines = reviewed.map((item) => {
+    const { status, comment } = item.verdict!;
+    return `- **${item.name}**: ${status}${comment ? `. ${comment}` : ""}`;
+  });
+  const waiting = items.length - reviewed.length;
+  return ["Evidence review:", ...lines, ...(waiting > 0 ? [`- ${waiting} not reviewed`] : [])].join("\n");
+}
