@@ -68,6 +68,43 @@ describe("store", () => {
     expect(refusal(() => store.judge(NODE, "../x", "approved", "")).status).toBe(400);
   });
 
+  it("takes videos up to 50 MB, other files up to 10 MB", () => {
+    const big = Buffer.alloc(10 * 1024 * 1024 + 1).toString("base64");
+    expect(store.upload(NODE, { name: "flow.mp4", data: big, runId: null }).size).toBe(10 * 1024 * 1024 + 1);
+    expect(refusal(() => store.upload(NODE, { name: "page.html", data: big, runId: null })).status).toBe(413);
+  });
+
+  it("builds a file from parts, then drops the parts", () => {
+    const { upload } = store.part(NODE, null, b64("ab"));
+    expect(store.part(NODE, upload, b64("cd"))).toEqual({ upload, size: 4 });
+    const item = store.upload(NODE, { name: "flow.webm", upload, runId: null });
+    expect(item.size).toBe(4);
+    expect(store.file(NODE, item.id).bytes.toString()).toBe("abcd");
+    expect(refusal(() => store.upload(NODE, { name: "again.webm", upload, runId: null })).status).toBe(404);
+    expect(refusal(() => store.part(NODE, "unknown", b64("x"))).status).toBe(404);
+  });
+
+  it("refuses parts that take a file over its limit", () => {
+    const { upload } = store.part(NODE, null, Buffer.alloc(8 * 1024 * 1024).toString("base64"));
+    store.part(NODE, upload, Buffer.alloc(4 * 1024 * 1024).toString("base64"));
+    expect(refusal(() => store.upload(NODE, { name: "big.png", upload, runId: null })).status).toBe(413);
+    expect(refusal(() => store.part(NODE, null, Buffer.alloc(8 * 1024 * 1024 + 1).toString("base64"))).status).toBe(413);
+  });
+
+  it("clears files by prefix, or all of them", () => {
+    store.upload(NODE, { name: "proto.png", data: b64("p"), runId: null });
+    store.upload(NODE, { name: "build-a.png", data: b64("a"), runId: null });
+    store.upload(NODE, { name: "build-b.png", data: b64("b"), runId: null });
+    expect(store.clear(NODE, "build-")).toBe(2);
+    expect(store.list(NODE).map((item) => item.name)).toEqual(["proto.png"]);
+    expect(readdirSync(join(root, NODE))).toHaveLength(2);
+    store.part(NODE, null, b64("x"));
+    expect(store.clear(NODE)).toBe(1);
+    expect(store.list(NODE)).toEqual([]);
+    expect(readdirSync(root)).toEqual([]);
+    expect(store.clear(NODE)).toBe(0);
+  });
+
   it("takes only a path's file name", () => {
     expect(store.upload(NODE, { name: "C:\\tmp\\shots/wide.jpg", data: b64("x"), runId: null }).name).toBe("wide.jpg");
   });

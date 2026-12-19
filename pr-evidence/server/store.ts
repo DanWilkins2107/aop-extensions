@@ -2,10 +2,10 @@
 // Only the server process writes here, one synchronous call at a time.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
-import { type Item, MAX_BYTES, type Status, typeOf } from "../shared/evidence.js";
+import { basename, dirname, join, resolve } from "node:path";
+import { type Item, MAX_ANY, MAX_BYTES, mb, PART_BYTES, type PartResponse, type Status, typeOf } from "../shared/evidence.js";
 
 /** A request the store refuses, with the HTTP status to answer it with. */
 export class Refusal extends Error {
@@ -39,17 +39,20 @@ function cleanName(name: string): string {
   return base;
 }
 
-export interface Upload {
-  name: string;
-  data: string;
-  caption?: string;
-  runId: string | null;
+/** A file sent whole as `data`, or in parts already sent to `upload`. */
+export type Upload = { name: string; caption?: string; runId: string | null } & ({ data: string } | { upload: string });
+
+function decoded(data: string): Buffer {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Refusal(400, "data must be the file's bytes in base64");
+  return Buffer.from(data, "base64");
 }
 
 export function createStore(root: string = defaultRoot()) {
   const dirOf = (node: string) => join(root, checkedId(node, "Node"));
   const indexOf = (node: string) => join(dirOf(node), "index.json");
   const fileOf = (node: string, item: Item) => join(dirOf(node), `${item.id}${item.name.slice(item.name.lastIndexOf("."))}`);
+  // Parts of a file still being sent. Clearing the node's evidence drops them too.
+  const partOf = (node: string, upload: string) => join(dirOf(node), ".parts", checkedId(upload, "Upload"));
 
   function list(node: string): Item[] {
     const index = indexOf(node);
@@ -75,21 +78,48 @@ export function createStore(root: string = defaultRoot()) {
   return {
     list,
 
+    /** Adds one part of a file too big for one request, starting a new upload when `upload` is null. */
+    part(node: string, upload: string | null, data: string): PartResponse {
+      const bytes = decoded(data);
+      if (bytes.length === 0) throw new Refusal(400, "A part can't be empty");
+      if (bytes.length > PART_BYTES) throw new Refusal(413, `A part is at most ${mb(PART_BYTES)}`);
+      const id = upload ?? randomUUID();
+      const path = partOf(node, id);
+      if (upload !== null && !existsSync(path)) throw new Refusal(404, `Node ${node} has no upload ${upload}`);
+      const size = (upload === null ? 0 : statSync(path).size) + bytes.length;
+      if (size > MAX_ANY) {
+        rmSync(path, { force: true });
+        throw new Refusal(413, `The file is over the ${mb(MAX_ANY)} limit`);
+      }
+      mkdirSync(dirname(path), { recursive: true });
+      appendFileSync(path, bytes);
+      return { upload: id, size };
+    },
+
     /** Adds the file, replacing any of the same name, whose verdict goes with it. */
-    upload(node: string, { name, data, caption, runId }: Upload): Item {
+    upload(node: string, upload: Upload): Item {
+      const { name, caption, runId } = upload;
       const clean = cleanName(name);
       const type = typeOf(clean);
       if (type === null) throw new Refusal(400, `"${clean}" isn't a type taken: png, jpg, gif, webp, svg, mp4, webm or html`);
-      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Refusal(400, "data must be the file's bytes in base64");
-      const bytes = Buffer.from(data, "base64");
-      if (bytes.length === 0) throw new Refusal(400, `"${clean}" is empty`);
-      if (bytes.length > MAX_BYTES) throw new Refusal(413, `"${clean}" is ${bytes.length} bytes, over the ${MAX_BYTES / (1024 * 1024)} MB limit`);
+      const uploadId = "upload" in upload ? upload.upload : null;
+      const part = uploadId !== null ? partOf(node, uploadId) : null;
+      if (part !== null && !existsSync(part)) throw new Refusal(404, `Node ${node} has no upload ${uploadId}`);
+      const size = part !== null ? statSync(part).size : null;
+      const bytes = "data" in upload ? decoded(upload.data) : null;
+      const length = size ?? bytes!.length;
+      if (length === 0) throw new Refusal(400, `"${clean}" is empty`);
+      const max = MAX_BYTES[type.kind];
+      if (length > max) {
+        if (part !== null) rmSync(part, { force: true });
+        throw new Refusal(413, `"${clean}" is ${length} bytes, over the ${mb(max)} limit for ${type.kind === "html" ? "html" : `${type.kind}s`}`);
+      }
 
       const item: Item = {
         id: randomUUID(),
         name: clean,
         ...type,
-        size: bytes.length,
+        size: length,
         caption: caption?.trim() ?? "",
         uploaded_at: new Date().toISOString(),
         run_id: runId,
@@ -98,7 +128,8 @@ export function createStore(root: string = defaultRoot()) {
       const items = list(node);
       const old = items.findIndex((other) => other.name === clean);
       mkdirSync(dirOf(node), { recursive: true });
-      writeFileSync(fileOf(node, item), bytes);
+      if (part !== null) renameSync(part, fileOf(node, item));
+      else writeFileSync(fileOf(node, item), bytes!);
       if (old >= 0) {
         rmSync(fileOf(node, items[old]!), { force: true });
         items[old] = item;
@@ -107,6 +138,20 @@ export function createStore(root: string = defaultRoot()) {
       }
       save(node, items);
       return item;
+    },
+
+    /** Removes the node's evidence whose names start with `prefix`, or all of it, returning how many files went. */
+    clear(node: string, prefix = ""): number {
+      const items = list(node);
+      if (prefix === "") {
+        rmSync(dirOf(node), { recursive: true, force: true });
+        return items.length;
+      }
+      const [gone, kept] = [items.filter((item) => item.name.startsWith(prefix)), items.filter((item) => !item.name.startsWith(prefix))];
+      if (gone.length === 0) return 0;
+      for (const item of gone) rmSync(fileOf(node, item), { force: true });
+      save(node, kept);
+      return gone.length;
     },
 
     /** The item and its bytes. */

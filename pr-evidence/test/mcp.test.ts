@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { describe as describeItems, list, upload } from "../mcp/index.js";
+import { clear, describe as describeItems, list, upload } from "../mcp/index.js";
 import { type Item, reviewText } from "../shared/evidence.js";
 
 const item = (name: string, verdict: Item["verdict"], caption = ""): Item => ({
@@ -54,6 +54,22 @@ describe("pr_evidence_upload", () => {
     ]);
   });
 
+  it("sends a file over 8 MB in parts, then names the upload", async () => {
+    const path = join(dir, "flow.mp4");
+    const bytes = Buffer.alloc(8 * 1024 * 1024 + 3, 1);
+    writeFileSync(path, bytes);
+    const { api, calls } = fakeApi((method, path) => (path.endsWith("/parts") ? { upload: "u1", size: 0 } : method === "POST" ? item("flow.mp4", null) : {}));
+    await upload.run({ node_id: "n1", path }, api);
+    expect(calls.map(({ method, path, body }) => [method, path, (body as { upload?: string } | undefined)?.upload])).toEqual([
+      ["GET", "/nodes/n1", undefined],
+      ["POST", "/ext/pr-evidence/nodes/n1/parts", undefined],
+      ["POST", "/ext/pr-evidence/nodes/n1/parts", "u1"],
+      ["POST", "/ext/pr-evidence/nodes/n1/items", "u1"],
+    ]);
+    const sent = Buffer.concat(calls.slice(1, 3).map(({ body }) => Buffer.from((body as { data: string }).data, "base64")));
+    expect(sent.equals(bytes)).toBe(true);
+  });
+
   it("refuses a relative path and a type it can't take, sending nothing", async () => {
     const { api, calls } = fakeApi(() => ({}));
     await expect(upload.run({ node_id: "n1", path: "shot.png" }, api)).rejects.toThrow("must be an absolute path");
@@ -71,6 +87,15 @@ describe("pr_evidence_list", () => {
     ]);
     expect(await list.run({ node_id: "n1" }, api)).toBe(["- a.png (Wide): approved", "- b.png: rejected: Too dark", "- c.png: not reviewed"].join("\n"));
     expect(describeItems([])).toBe("No evidence yet.");
+  });
+});
+
+describe("pr_evidence_clear", () => {
+  it("clears all, or by prefix", async () => {
+    const { api, calls } = fakeApi(() => ({ removed: 2 }));
+    expect(await clear.run({ node_id: "n1" }, api)).toBe("Removed 2 files.");
+    await clear.run({ node_id: "n1", prefix: "build-" }, api);
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual(["DELETE /ext/pr-evidence/nodes/n1/items", "DELETE /ext/pr-evidence/nodes/n1/items?prefix=build-"]);
   });
 });
 

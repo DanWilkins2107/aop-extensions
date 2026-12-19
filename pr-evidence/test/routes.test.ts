@@ -45,10 +45,22 @@ describe("routes", () => {
     expect(file.headers.get("content-security-policy")).toBeNull();
   });
 
+  it("uploads in parts, and clears", async () => {
+    const { upload } = await (await json("POST", `/nodes/${NODE}/parts`, { data: Buffer.from("ab").toString("base64") })).json();
+    expect(await (await json("POST", `/nodes/${NODE}/parts`, { upload, data: Buffer.from("cd").toString("base64") })).json()).toEqual({ upload, size: 4 });
+    const created = await json("POST", `/nodes/${NODE}/items`, { name: "build-flow.mp4", upload });
+    expect((await created.json()).size).toBe(4);
+    await json("POST", `/nodes/${NODE}/items`, { name: "proto.png", data: "eA==" });
+
+    expect(await (await json("DELETE", `/nodes/${NODE}/items?prefix=build-`)).json()).toEqual({ removed: 1 });
+    expect(await (await json("DELETE", `/nodes/${NODE}/items`)).json()).toEqual({ removed: 1 });
+    expect(await (await json("GET", `/nodes/${NODE}/items`)).json()).toEqual([]);
+  });
+
   it("answers refusals in AOP's error shape", async () => {
     const bad = await json("POST", `/nodes/${NODE}/items`, { name: "a.png" });
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: { code: "bad_request", message: "name and data must be strings" } });
+    expect(await bad.json()).toEqual({ error: { code: "bad_request", message: "Send one of data or upload, as a string" } });
 
     const missing = await json("PUT", `/nodes/${NODE}/items/nope/verdict`, { status: "approved" });
     expect(missing.status).toBe(404);

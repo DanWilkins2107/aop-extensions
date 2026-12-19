@@ -27,11 +27,20 @@ export interface Item {
   verdict: Verdict | null;
 }
 
-export interface UploadRequest {
-  name: string;
-  /** The file's bytes, base64. */
+/** A file sent whole as `data`, or sent earlier in parts as `upload` (see `PartRequest`). */
+export type UploadRequest = { name: string; caption?: string } & ({ data: string } | { upload: string });
+
+/** One part of a file too big for one request. Leave `upload` out of the first; send the ID it answers with on the rest. */
+export interface PartRequest {
+  upload?: string;
+  /** This part's bytes, base64. */
   data: string;
-  caption?: string;
+}
+
+export interface PartResponse {
+  upload: string;
+  /** The bytes received so far. */
+  size: number;
 }
 
 export interface VerdictRequest {
@@ -40,8 +49,19 @@ export interface VerdictRequest {
   comment?: string;
 }
 
-/** The largest file, decoded. AOP caps request bodies at 16 MB, and base64 adds a third. */
-export const MAX_BYTES = 10 * 1024 * 1024;
+const MB = 1024 * 1024;
+
+/** The largest file of each kind. */
+export const MAX_BYTES: Record<Kind, number> = { image: 10 * MB, html: 10 * MB, video: 50 * MB };
+
+/** The largest file there is, of any kind. */
+export const MAX_ANY = Math.max(...Object.values(MAX_BYTES));
+
+/** The most bytes one request sends. AOP caps request bodies at 16 MB, and base64 adds a third. */
+export const PART_BYTES = 8 * MB;
+
+/** "10 MB", for messages. */
+export const mb = (bytes: number) => `${bytes / MB} MB`;
 
 /** Each file type taken, by extension. */
 export const TYPES: Record<string, { kind: Kind; mime: string }> = {
