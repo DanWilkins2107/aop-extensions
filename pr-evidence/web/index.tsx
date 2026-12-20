@@ -1,11 +1,14 @@
-// An Evidence panel under a node's description: each file an agent uploaded, shown in place, with
-// approve and reject buttons and a comment. "Post review" sends the verdicts to the node's messages,
-// where the next stage's agent reads them.
+// An Evidence panel under a node's description: the files an agent uploaded, one at a time, flicked
+// through with prev and next or the arrow keys. Each has approve and reject buttons and a comment.
+// "Post review" sends the verdicts to the node's messages, where the next stage's agent reads them.
 
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { BASE, type Item, reviewText, type Status, type VerdictRequest } from "../shared/evidence.js";
 
-type DescriptionProps = { node: { id: string }; reload: () => Promise<void> };
+type DescriptionProps = { node: { id: string; stage: string }; reload: () => Promise<void> };
+
+/** The stage where the panel shows even with nothing uploaded, so it's clear nothing was. */
+const REVIEW_STAGE = "prototype_review";
 
 const api = "/api";
 const itemsUrl = (node: string) => `${api}${BASE}/nodes/${encodeURIComponent(node)}/items`;
@@ -64,7 +67,7 @@ function Card({ node, item, onSaved }: { node: string; item: Item; onSaved: (ite
 
   const status = item.verdict?.status;
   return (
-    <li style={{ listStyle: "none", padding: "12px 0", borderTop: "1px solid var(--hairline)" }}>
+    <div style={{ padding: "12px 0", borderTop: "1px solid var(--hairline)" }}>
       <div className="section-head">
         <h3 style={{ fontSize: 13, margin: 0 }}>
           <a href={fileUrl(node, item)} target="_blank" rel="noreferrer">
@@ -96,7 +99,7 @@ function Card({ node, item, onSaved }: { node: string; item: Item; onSaved: (ite
           {error}
         </p>
       ) : null}
-    </li>
+    </div>
   );
 }
 
@@ -119,6 +122,29 @@ function Evidence({ node, reload }: DescriptionProps) {
     void load();
   }, [load, node]);
 
+  const count = items?.length ?? 0;
+  const [index, setIndex] = useState(0);
+  // The index stays put when files are added or cleared, so keep it in range.
+  const last = Math.max(count - 1, 0);
+  const shown = Math.min(index, last);
+  const step = useCallback((by: number) => setIndex((at) => Math.min(Math.max(Math.min(at, last) + by, 0), last)), [last]);
+
+  // Left and right flick through, unless the reviewer is typing.
+  useEffect(() => {
+    if (count < 2) return;
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key === "ArrowLeft") step(-1);
+      else if (event.key === "ArrowRight") step(1);
+      else return;
+      event.preventDefault();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [count, step]);
+
   if (error !== null) {
     return (
       <section className="panel" aria-label="Evidence">
@@ -129,7 +155,16 @@ function Evidence({ node, reload }: DescriptionProps) {
       </section>
     );
   }
-  if (items === null || items.length === 0) return null;
+  if (items === null) return null;
+  if (items.length === 0) {
+    if (node.stage !== REVIEW_STAGE) return null;
+    return (
+      <section className="panel" aria-label="Evidence">
+        <h2>Evidence</h2>
+        <p className="muted section-text">No prototypes uploaded.</p>
+      </section>
+    );
+  }
 
   const saved = (item: Item) => {
     setPosted(false);
@@ -147,6 +182,7 @@ function Evidence({ node, reload }: DescriptionProps) {
   }
 
   const reviewed = items.filter((item) => item.verdict !== null).length;
+  const item = items[shown] as Item;
   return (
     <section className="panel" aria-label="Evidence">
       <div className="section-head">
@@ -157,11 +193,18 @@ function Evidence({ node, reload }: DescriptionProps) {
           {posted ? "Posted" : "Post review"}
         </button>
       </div>
-      <ul style={{ padding: 0, margin: 0 }}>
-        {items.map((item) => (
-          <Card key={item.id} node={node.id} item={item} onSaved={saved} />
-        ))}
-      </ul>
+      {items.length > 1 ? (
+        <div className="action-row" style={{ alignItems: "center" }}>
+          <button type="button" className="btn-quiet" disabled={shown === 0} onClick={() => step(-1)} aria-label="Previous file">
+            ‹ Prev
+          </button>
+          <span className="muted" aria-live="polite">{`${shown + 1} of ${items.length}`}</span>
+          <button type="button" className="btn-quiet" disabled={shown === items.length - 1} onClick={() => step(1)} aria-label="Next file">
+            Next ›
+          </button>
+        </div>
+      ) : null}
+      <Card key={item.id} node={node.id} item={item} onSaved={saved} />
     </section>
   );
 }
