@@ -1,9 +1,10 @@
 // An Evidence panel under a node's description: the files an agent uploaded, one at a time, flicked
 // through with prev and next or the arrow keys. Each has approve and reject buttons and a comment.
 // "Post review" sends the verdicts to the node's messages, where the next stage's agent reads them.
+// "Mark viewed" folds the panel to one line until a file is uploaded after it.
 
 import { type ComponentType, useCallback, useEffect, useState } from "react";
-import { BASE, type Item, reviewText, type Status, type VerdictRequest } from "../shared/evidence.js";
+import { BASE, hasNew, type Item, reviewText, type Status, type VerdictRequest, type Viewed } from "../shared/evidence.js";
 
 type DescriptionProps = { node: { id: string; stage: string }; reload: () => Promise<void> };
 
@@ -12,6 +13,7 @@ const REVIEW_STAGE = "prototype_review";
 
 const api = "/api";
 const itemsUrl = (node: string) => `${api}${BASE}/nodes/${encodeURIComponent(node)}/items`;
+const viewedUrl = (node: string) => `${api}${BASE}/nodes/${encodeURIComponent(node)}/viewed`;
 const fileUrl = (node: string, item: Item) => `${itemsUrl(node)}/${item.id}/file`;
 
 async function send<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -107,10 +109,15 @@ function Evidence({ node, reload }: DescriptionProps) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [posted, setPosted] = useState(false);
+  const [viewedAt, setViewedAt] = useState<string | null>(null);
+  // Opened by hand while nothing's new.
+  const [opened, setOpened] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setItems(await send<Item[]>("GET", itemsUrl(node.id)));
+      const [list, viewed] = await Promise.all([send<Item[]>("GET", itemsUrl(node.id)), send<Viewed>("GET", viewedUrl(node.id))]);
+      setItems(list);
+      setViewedAt(viewed.viewed_at);
       setError(null);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -181,6 +188,26 @@ function Evidence({ node, reload }: DescriptionProps) {
     }
   }
 
+  async function markViewed() {
+    try {
+      setViewedAt((await send<Viewed>("PUT", viewedUrl(node.id))).viewed_at);
+      setOpened(false);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
+  }
+
+  const fresh = hasNew(items, viewedAt);
+  if (!fresh && !opened) {
+    return (
+      <section className="panel" aria-label="Evidence">
+        <button type="button" className="btn-quiet" aria-expanded={false} onClick={() => setOpened(true)}>
+          {`Evidence: ${items.length} ${items.length === 1 ? "file" : "files"}, all viewed ▸`}
+        </button>
+      </section>
+    );
+  }
+
   const reviewed = items.filter((item) => item.verdict !== null).length;
   const item = items[shown] as Item;
   return (
@@ -189,9 +216,20 @@ function Evidence({ node, reload }: DescriptionProps) {
         <h2>
           Evidence <span className="muted">{`${reviewed}/${items.length} reviewed`}</span>
         </h2>
-        <button type="button" className="btn-quiet" disabled={reviewed === 0 || posted} onClick={() => void post()}>
-          {posted ? "Posted" : "Post review"}
-        </button>
+        <div className="action-row" style={{ marginTop: 0 }}>
+          <button type="button" className="btn-quiet" disabled={reviewed === 0 || posted} onClick={() => void post()}>
+            {posted ? "Posted" : "Post review"}
+          </button>
+          {fresh ? (
+            <button type="button" className="btn-quiet" onClick={() => void markViewed()}>
+              Mark viewed
+            </button>
+          ) : (
+            <button type="button" className="btn-quiet" aria-expanded={true} onClick={() => setOpened(false)}>
+              Fold ▴
+            </button>
+          )}
+        </div>
       </div>
       {items.length > 1 ? (
         <div className="action-row" style={{ alignItems: "center" }}>
