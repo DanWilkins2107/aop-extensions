@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { type Item, MAX_ANY, MAX_BYTES, mb, PART_BYTES, type PartResponse, type Status, typeOf } from "../shared/evidence.js";
+import { type Item, MAX_ANY, MAX_BYTES, mb, PART_BYTES, type PartResponse, type Status, typeOf, type Viewed } from "../shared/evidence.js";
 
 /** A request the store refuses, with the HTTP status to answer it with. */
 export class Refusal extends Error {
@@ -50,6 +50,7 @@ function decoded(data: string): Buffer {
 export function createStore(root: string = defaultRoot()) {
   const dirOf = (node: string) => join(root, checkedId(node, "Node"));
   const indexOf = (node: string) => join(dirOf(node), "index.json");
+  const viewedOf = (node: string) => join(dirOf(node), "viewed.json");
   const fileOf = (node: string, item: Item) => join(dirOf(node), `${item.id}${item.name.slice(item.name.lastIndexOf("."))}`);
   // Parts of a file still being sent. Clearing the node's evidence drops them too.
   const partOf = (node: string, upload: string) => join(dirOf(node), ".parts", checkedId(upload, "Upload"));
@@ -161,6 +162,21 @@ export function createStore(root: string = defaultRoot()) {
       const path = fileOf(node, item);
       if (!existsSync(path)) throw new Refusal(404, `Evidence ${id}'s file is missing`);
       return { item, bytes: readFileSync(path) };
+    },
+
+    /** When the node's evidence was last marked viewed. */
+    viewed(node: string): Viewed {
+      const path = viewedOf(node);
+      if (!existsSync(path)) return { viewed_at: null };
+      return JSON.parse(readFileSync(path, "utf8")) as Viewed;
+    },
+
+    /** Marks the node's evidence viewed now. Files uploaded later count as new. */
+    markViewed(node: string): Viewed {
+      const viewed: Viewed = { viewed_at: new Date().toISOString() };
+      mkdirSync(dirOf(node), { recursive: true });
+      writeFileSync(viewedOf(node), `${JSON.stringify(viewed)}\n`);
+      return viewed;
     },
 
     /** Sets or, with a null status, clears the item's verdict. */

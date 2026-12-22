@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createStore, Refusal, type Store } from "../server/store.js";
+import { hasNew } from "../shared/evidence.js";
 
 const NODE = "e904a1a1-d096-4c79-8bcf-787c2164840b";
 const b64 = (text: string) => Buffer.from(text).toString("base64");
@@ -103,6 +104,18 @@ describe("store", () => {
     expect(store.list(NODE)).toEqual([]);
     expect(readdirSync(root)).toEqual([]);
     expect(store.clear(NODE)).toBe(0);
+  });
+
+  it("marks a node's evidence viewed, and counts later uploads as new", async () => {
+    const old = store.upload(NODE, { name: "a.png", data: b64("a"), runId: null });
+    expect(store.viewed(NODE)).toEqual({ viewed_at: null });
+    expect(hasNew([old], null)).toBe(true);
+    const { viewed_at } = store.markViewed(NODE);
+    expect(store.viewed(NODE)).toEqual({ viewed_at });
+    expect(hasNew(store.list(NODE), viewed_at)).toBe(false);
+    await new Promise((done) => setTimeout(done, 2));
+    store.upload(NODE, { name: "a.png", data: b64("again"), runId: null });
+    expect(hasNew(store.list(NODE), viewed_at)).toBe(true);
   });
 
   it("takes only a path's file name", () => {

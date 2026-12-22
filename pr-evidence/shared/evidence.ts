@@ -43,6 +43,16 @@ export interface PartResponse {
   size: number;
 }
 
+/** When the reviewer last marked the node's evidence viewed. Null if they never have. */
+export interface Viewed {
+  viewed_at: string | null;
+}
+
+/** Whether any file came after the node's evidence was last marked viewed. True if it never was. */
+export function hasNew(items: Item[], viewedAt: string | null): boolean {
+  return viewedAt === null || items.some((item) => item.uploaded_at > viewedAt);
+}
+
 export interface VerdictRequest {
   /** Null clears the verdict. */
   status: Status | null;

@@ -57,6 +57,13 @@ describe("routes", () => {
     expect(await (await json("GET", `/nodes/${NODE}/items`)).json()).toEqual([]);
   });
 
+  it("marks a node's evidence viewed", async () => {
+    expect(await (await json("GET", `/nodes/${NODE}/viewed`)).json()).toEqual({ viewed_at: null });
+    const marked = await (await json("PUT", `/nodes/${NODE}/viewed`)).json();
+    expect(typeof marked.viewed_at).toBe("string");
+    expect(await (await json("GET", `/nodes/${NODE}/viewed`)).json()).toEqual(marked);
+  });
+
   it("answers refusals in AOP's error shape", async () => {
     const bad = await json("POST", `/nodes/${NODE}/items`, { name: "a.png" });
     expect(bad.status).toBe(400);

@@ -1,5 +1,6 @@
 // The routes, under `/api/ext/pr-evidence`: list a node's evidence, upload a file (whole, or in
 // parts when it's too big for one request), serve it, record a reviewer's verdict on it, and clear it.
+// The reviewer can also mark a node's evidence viewed, so only files uploaded later show as new.
 
 import type { Context, Route } from "@aop/server";
 import type { PartRequest, UploadRequest, VerdictRequest } from "../shared/evidence.js";
@@ -100,6 +101,18 @@ export function routes(store: Store): Route[] {
         if (item.kind === "html" || item.mime === "image/svg+xml") headers["content-security-policy"] = "sandbox allow-scripts";
         return new Response(new Uint8Array(bytes), { headers });
       }),
+    },
+    {
+      method: "GET",
+      path: "/nodes/:node/viewed",
+      version: 1,
+      handler: guarded((c) => c.json(store.viewed(c.req.param("node") ?? ""))),
+    },
+    {
+      method: "PUT",
+      path: "/nodes/:node/viewed",
+      version: 1,
+      handler: guarded((c) => c.json(store.markViewed(c.req.param("node") ?? ""))),
     },
     {
       method: "PUT",
