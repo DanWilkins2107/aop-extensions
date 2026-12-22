@@ -11,14 +11,14 @@ When the time comes, it calls AOP's own retry, as if you'd pressed Retry. Each r
 Pending retries are kept in `AOP_HOME/ext-data/retry-at/pending.json`, so they survive restarting AOP. One that came due while AOP was down fires when it starts.
 
 ## Set up
-Clone it into a folder named `retry-at`, the extension's name, and list it in `config.yaml`:
+Clone `aop-extensions` and list this folder in `config.yaml`. The folder's name, `retry-at`, is the extension's name:
 
 ```yaml
 extensions:
-  - ~/retry-at
+  - ~/aop-extensions/retry-at
 ```
 
 Restart `aop serve`, which type-checks and builds it.
 
 ## Develop
-`npm install`, then `npm test`. `package.json` and `node_modules` are for the tests only: AOP's build skips both, and the extension's code runs on AOP's own dependencies.
+In this folder, `npm install`, then `npm test`. `package.json` and `node_modules` are for the tests only: AOP's build skips both, and the extension's code runs on AOP's own dependencies.
