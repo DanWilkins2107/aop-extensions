@@ -13,11 +13,11 @@ Everything stays on your machine, under `AOP_HOME/ext-data/pr-evidence/<node>/`.
 Files: png, jpg, gif, webp, svg or html up to 10 MB each, and mp4 or webm up to 50 MB. Uploading the same name again replaces the file and clears its verdict. Nothing is deleted on its own: clear a node's evidence once it's done, for example from the stage that merges its work.
 
 ## Set up
-Clone it into a folder named `pr-evidence`, the extension's name, and list it in `config.yaml`:
+Clone `aop-extensions` and list this folder in `config.yaml`. The folder's name, `pr-evidence`, is the extension's name:
 
 ```yaml
 extensions:
-  - ~/pr-evidence
+  - ~/aop-extensions/pr-evidence
 ```
 
 Restart `aop serve`, which type-checks and builds it.
@@ -39,4 +39,4 @@ types:
 ```
 
 ## Develop
-`npm install`, then `npm test`. `package.json` and `node_modules` are for the tests only: AOP's build skips both, and the extension's code runs on AOP's own dependencies (`hono`, `zod`, `react`).
+In this folder, `npm install`, then `npm test`. `package.json` and `node_modules` are for the tests only: AOP's build skips both, and the extension's code runs on AOP's own dependencies (`hono`, `zod`, `react`).
