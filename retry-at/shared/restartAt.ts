@@ -3,13 +3,11 @@
 /** Where the routes are, below AOP's `/api`. */
 export const BASE = "/ext/retry-at";
 
-/** A node's pending retry. */
-export interface Pending {
-  node_id: string;
-  /** When it retries, as an ISO time. */
+/** The pending restart: agents are paused until `at`, an ISO time. */
+export interface Restart {
   at: string;
 }
 
-export interface ScheduleRequest {
+export interface RestartRequest {
   at: string;
 }
