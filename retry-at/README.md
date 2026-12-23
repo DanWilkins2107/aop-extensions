@@ -1,14 +1,14 @@
 # retry-at
 
-An AOP extension that pauses every agent until a time you pick, then restarts all the work, such as when a rate limit resets.
+An AOP extension that restarts every failed agent at the times you queue, such as when a rate limit resets.
 
 ## What it adds
-- **A "Restart at" pane** in the top bar, beside the agent count. Pick a time in your browser's time zone and press "Pause until then". The agent limit drops to 0 at once, so no new agent starts. The button then shows when work restarts, and its pane has "Cancel and resume now".
-- **Routes** under `/api/ext/retry-at/restart`: GET the pending restart (or null), PUT `{ "at": "<ISO time>" }` to set or move it, DELETE to cancel it.
+- **A "Restart failed agents at" link** in the top bar, beside the agent count, to a page at `/ext/retry-at`. Add as many times as you like, in your browser's time zone, and remove any you don't want.
+- **Routes** under `/api/ext/retry-at/restarts`: GET the queued times, POST `{ "at": "<ISO time>" }` to add one, DELETE `/<ISO time>` to remove one. Each answers `{ "times": [...] }`.
 
-When the time comes, it puts back the agent limit from before the pause, then retries every failed node, in every project and among the improvements, as if you'd pressed Retry on each. If you changed the limit during the pause, yours stays. Agents already running when you pause carry on.
+At each time, it retries every failed node, whatever the reason it failed, in every project and among the improvements, as if you'd pressed Retry on each. The time then leaves the queue. It doesn't pause anything in between: to stop agents starting, set the agent limit to 0 yourself, and raise it again before the next time.
 
-The pending restart is kept in `AOP_HOME/ext-data/retry-at/restart.json`, so it survives restarting AOP, which pauses again on start. One that came due while AOP was down fires when it starts.
+The queue is kept in `AOP_HOME/ext-data/retry-at/restarts.json`, so it survives restarting AOP. Times that came due while AOP was down cause one retry when it starts.
 
 ## Set up
 Clone `aop-extensions` and list this folder in `config.yaml`. The folder's name, `retry-at`, is the extension's name:

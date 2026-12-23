@@ -1,26 +1,28 @@
-// A "Restart at" pane in the top bar, beside the agent limit: pick a time, such as when a rate limit
-// resets. Agents pause now, and at that time the limit comes back and every failed node retries.
+// A "Restart failed agents at" link in the top bar, beside the agent limit, to a page that queues
+// times, such as when a rate limit resets. At each one, every failed node retries.
 
 import { type ComponentType, useCallback, useEffect, useState } from "react";
-import { BASE, type Restart, type RestartRequest } from "../shared/restartAt.js";
+import { Link } from "react-router-dom";
+import { BASE, type RestartRequest, type Restarts } from "../shared/restarts.js";
 
-const URL_ = `/api${BASE}/restart`;
-/** How often the pane checks whether the restart has fired. */
+const TITLE = "Restart failed agents at";
+const URL_ = `/api${BASE}/restarts`;
+/** How often the page checks whether a restart has fired. */
 const POLL_MS = 30_000;
 
-async function send<T>(method: string, body?: unknown): Promise<T> {
+async function send(method: string, url: string, body?: RestartRequest): Promise<Restarts> {
   const init: RequestInit = { method };
   if (body !== undefined) {
     init.headers = { "content-type": "application/json" };
     init.body = JSON.stringify(body);
   }
-  const response = await fetch(URL_, init);
+  const response = await fetch(url, init);
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const message = (payload as { error?: { message?: string } } | null)?.error?.message;
     throw new Error(message ?? `Request failed (${response.status})`);
   }
-  return payload as T;
+  return payload as Restarts;
 }
 
 /** `date` as a `datetime-local` input's value, in the browser's time zone. */
@@ -36,108 +38,100 @@ function nextHour(): string {
   return localValue(date);
 }
 
-const formatted = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const formatted = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-const panel = {
-  position: "absolute",
-  top: "calc(100% + 6px)",
-  right: 0,
-  zIndex: 20,
-  display: "flex",
-  flexDirection: "column",
-  gap: 8,
-  width: 260,
-  padding: 10,
-  background: "#212529",
-  border: "1px solid #495057",
-  borderRadius: 6,
-  color: "#e9ecef",
-} as const;
+const row = { display: "flex", alignItems: "center", gap: 8, marginTop: 12 } as const;
 
-function RestartAt() {
-  const [restart, setRestart] = useState<Restart | null | undefined>(undefined);
-  const [open, setOpen] = useState(false);
+function RestartsPage() {
+  const [times, setTimes] = useState<string[] | null>(null);
   const [value, setValue] = useState(nextHour);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /** Whether it worked. */
-  const act = useCallback(async (action: () => Promise<Restart | null>): Promise<boolean> => {
+  const act = useCallback(async (request: Promise<Restarts>): Promise<void> => {
     setBusy(true);
-    setError(null);
     try {
-      setRestart(await action());
-      return true;
+      setTimes((await request).times);
+      setError(null);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
-      return false;
     } finally {
       setBusy(false);
     }
   }, []);
 
   useEffect(() => {
-    const load = () => void send<Restart | null>("GET").then(setRestart, () => setRestart(null));
-    load();
-    const timer = setInterval(load, POLL_MS);
+    void act(send("GET", URL_));
+    // A failed poll keeps the last list, and the next one catches up.
+    const poll = () => void send("GET", URL_).then((restarts) => setTimes(restarts.times), () => {});
+    const timer = setInterval(poll, POLL_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [act]);
 
-  if (restart === undefined) return null;
   return (
-    <span className="agent-limit" style={{ position: "relative" }}>
-      <button
-        type="button"
-        aria-expanded={open}
-        title="Pause every agent, then restart all work at a set time"
-        onClick={() => setOpen(!open)}
+    <div className="page page-narrow">
+      <nav className="breadcrumb">
+        <Link to="/">Projects</Link>
+      </nav>
+      <h1 className="settings-title">{TITLE}</h1>
+      <form
+        style={row}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void act(send("POST", URL_, { at: new Date(value).toISOString() }));
+        }}
       >
-        {restart ? `Restarts ${formatted(restart.at)}` : "Restart at…"}
-      </button>
-      {open ? (
-        <span style={panel} role="dialog" aria-label="Restart at">
-          {restart ? (
-            <>
-              <span>{`Agents are paused. At ${formatted(restart.at)} they start again and every failed node retries.`}</span>
-              <button type="button" disabled={busy} onClick={() => void act(() => send("DELETE").then(() => null))}>
-                Cancel and resume now
-              </button>
-            </>
-          ) : (
-            <>
-              <span>Pause every agent now. At this time they start again and every failed node retries.</span>
-              <input type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} />
-              <button
-                type="button"
-                disabled={busy || value === ""}
-                onClick={() => {
-                  const body: RestartRequest = { at: new Date(value).toISOString() };
-                  void act(() => send<Restart>("PUT", body)).then((done) => done && setOpen(false));
-                }}
-              >
-                Pause until then
-              </button>
-            </>
-          )}
-          {error ? (
-            <span className="agent-limit-error" role="alert">
-              {error}
-            </span>
-          ) : null}
-        </span>
+        <input
+          type="datetime-local"
+          aria-label={TITLE}
+          required
+          style={{ width: "auto" }}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <button type="submit" className="btn-primary" disabled={busy}>
+          Add time
+        </button>
+      </form>
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
       ) : null}
-    </span>
+      {times === null && error === null ? <p className="muted">Loading…</p> : null}
+      {times?.length === 0 ?<p className="muted">No times queued.</p> : null}
+      <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {times?.map((at) => (
+          <li key={at} style={row}>
+            <time dateTime={at}>{formatted(at)}</time>
+            <button
+              type="button"
+              aria-label={`Remove ${formatted(at)}`}
+              disabled={busy}
+              onClick={() => void act(send("DELETE", `${URL_}/${encodeURIComponent(at)}`))}
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
-/** The agent limit, then the restart pane. */
-function AgentLimitWithRestartAt({ Original, ...props }: { Original: ComponentType<object> }) {
+/** The agent limit, then the link. */
+function AgentLimitWithLink({ Original, ...props }: { Original: ComponentType<object> }) {
   return (
     <>
       <Original {...props} />
-      <RestartAt />
+      <Link to={BASE} className="quiet-link">
+        {TITLE}
+      </Link>
     </>
   );
 }
 
-export default [{ id: "aop.common.AgentLimit", version: 1, component: AgentLimitWithRestartAt }];
+export default [{ id: "aop.common.AgentLimit", version: 1, component: AgentLimitWithLink }];
+
+export const pages = [{ path: "/", component: RestartsPage }];

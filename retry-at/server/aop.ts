@@ -1,4 +1,4 @@
-// The calls the extension makes to AOP's own API: the agent limit, the failed nodes, and retry.
+// The calls the extension makes to AOP's own API: the failed nodes, and retry.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -6,8 +6,6 @@ import { aopHome } from "./store.js";
 
 /** AOP's API, at a base such as `http://localhost:4317`. */
 export interface Aop {
-  limit(base: string): Promise<number | null>;
-  setLimit(base: string, limit: number | null): Promise<void>;
   /** Every failed node, in every project and among the improvements. */
   failed(base: string): Promise<string[]>;
   retry(base: string, node: string): Promise<void>;
@@ -25,13 +23,8 @@ export function ownServer(home: string = aopHome()): string | null {
   }
 }
 
-async function call<T>(base: string, method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method };
-  if (body !== undefined) {
-    init.headers = { "content-type": "application/json" };
-    init.body = JSON.stringify(body);
-  }
-  const response = await fetch(`${base}/api${path}`, init);
+async function call<T>(base: string, method: string, path: string): Promise<T> {
+  const response = await fetch(`${base}/api${path}`, { method });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const message = (payload as { error?: { message?: string } } | null)?.error?.message;
@@ -43,12 +36,6 @@ async function call<T>(base: string, method: string, path: string, body?: unknow
 type Staged = { id: string; stage: string };
 
 export const httpAop: Aop = {
-  async limit(base) {
-    return (await call<{ limit: number | null }>(base, "GET", "/agents/limit")).limit;
-  },
-  async setLimit(base, limit) {
-    await call(base, "PUT", "/agents/limit", { limit });
-  },
   async failed(base) {
     const projects = await call<{ id: string }[]>(base, "GET", "/projects");
     const lists = await Promise.all(projects.map((p) => call<Staged[]>(base, "GET", `/projects/${encodeURIComponent(p.id)}/nodes`)));
