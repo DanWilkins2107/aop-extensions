@@ -4,6 +4,8 @@ An AOP extension for reviewing prototypes, screenshots and recordings inside AOP
 
 Everything stays on your machine, under `AOP_HOME/ext-data/pr-evidence/<node>/`.
 
+**Not safe with a sandbox yet.** `pr_evidence_upload` runs outside the agent's sandbox and opens any path it's given, so an agent can upload any file you can read, even one its sandbox blocks. Any agent can also clear or replace any node's evidence. If you rely on a sandbox, don't enable this extension.
+
 ## What it adds
 - **Tools** for agents: `pr_evidence_upload` (a file's absolute path, and a caption), `pr_evidence_list` (each file's verdict and comment) and `pr_evidence_clear` (every file, or those whose names start with a prefix).
 - **Routes** under `/api/ext/pr-evidence/nodes/:node`: list, upload (JSON, base64; files over 8 MB go in parts to `/parts` first), clear, serve a file, and set a verdict.
