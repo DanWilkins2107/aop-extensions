@@ -1,5 +1,5 @@
 // A "Restart failed agents at" link in the top bar, beside the agent limit, to a page that queues
-// times, such as when a rate limit resets. At each one, every failed node retries.
+// times, such as when a rate limit resets. At each one, or on "Now", every failed node retries.
 
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -92,6 +92,9 @@ function RestartsPage() {
         />
         <button type="submit" className="btn-primary" disabled={busy}>
           Add time
+        </button>
+        <button type="button" disabled={busy} onClick={() => void act(send("POST", `${URL_}/now`))}>
+          Now
         </button>
       </form>
       {error ? (
