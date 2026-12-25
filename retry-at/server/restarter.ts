@@ -1,5 +1,6 @@
-// Retries every failed node at each queued time, such as the ones a rate limit failed. One timer,
-// never sleeping longer than a minute, so a clock change can't strand a restart for long.
+// Retries every failed node at each queued time, such as the ones a rate limit failed, or straight
+// away when asked. One timer, never sleeping longer than a minute, so a clock change can't strand a
+// restart for long.
 
 import type { Aop } from "./aop.js";
 import type { Store } from "./store.js";
@@ -25,6 +26,16 @@ export function createRestarter(store: Store, options: RestarterOptions) {
   const warn = options.warn ?? ((text: string) => console.warn(`retry-at: ${text}`));
   let timer: NodeJS.Timeout | null = null;
 
+  async function retryAll(base: string, nodes: readonly string[]): Promise<void> {
+    for (const node of nodes) {
+      try {
+        await aop.retry(base, node);
+      } catch (error) {
+        warn(`couldn't retry node ${node}: ${messageOf(error)}`);
+      }
+    }
+  }
+
   /** If any times are due, takes them off the queue and retries the failed nodes once, however many there are. */
   async function tick(): Promise<void> {
     const { times, origin } = store.get();
@@ -40,13 +51,7 @@ export function createRestarter(store: Store, options: RestarterOptions) {
       return;
     }
     store.remove(due);
-    for (const node of failed) {
-      try {
-        await aop.retry(base, node);
-      } catch (error) {
-        warn(`couldn't retry node ${node}: ${messageOf(error)}`);
-      }
-    }
+    await retryAll(base, failed);
   }
 
   /** Sets the timer for the next tick, replacing any. */
@@ -64,6 +69,11 @@ export function createRestarter(store: Store, options: RestarterOptions) {
   return {
     tick,
     arm,
+    /** Retries every failed node straight away, leaving the queue alone. Throws if AOP can't be reached. */
+    async restartNow(origin: string): Promise<void> {
+      const base = server() ?? origin;
+      await retryAll(base, await aop.failed(base));
+    },
     add(at: string, origin: string): void {
       store.add(at, origin);
       arm();

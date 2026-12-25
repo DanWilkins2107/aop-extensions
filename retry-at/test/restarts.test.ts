@@ -79,6 +79,25 @@ describe("routes", () => {
     expect((await past.json()).error.message).toBe("Pick a time in the future");
     expect(store.get().times).toEqual([]);
   });
+
+  it("retries every failed node now, leaving the queue alone", async () => {
+    await add(THREE);
+    failed = ["a", "moved", "b"];
+    const response = await call("POST", "/restarts/now");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ times: [THREE] });
+    expect(retried).toEqual(["a", "b"]);
+    expect(store.get().times).toEqual([THREE]);
+  });
+
+  it("says so when it can't reach AOP to retry now", async () => {
+    const down = new Hono();
+    const unreachable = restarterFor({ ...fakeAop(), failed: async () => Promise.reject(new Error("connection refused")) });
+    for (const route of routes(store, unreachable, now)) down.on(route.method, route.path, (c) => route.handler(c));
+    const response = await down.request(`${ORIGIN}/restarts/now`, { method: "POST" });
+    expect(response.status).toBe(502);
+    expect((await response.json()).error.message).toBe("Couldn't list the failed nodes: connection refused");
+  });
 });
 
 describe("restarter", () => {

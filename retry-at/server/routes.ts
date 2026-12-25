@@ -1,4 +1,5 @@
-// The routes, under `/api/ext/retry-at`: list, add and remove the queued restarts.
+// The routes, under `/api/ext/retry-at`: list, add and remove the queued restarts,
+// and restart straight away.
 
 import type { Context, Route } from "@aop/server";
 import type { Restarts } from "../shared/restarts.js";
@@ -28,6 +29,20 @@ export function routes(store: Store, restarter: Restarter, now: () => number = D
         if (Number.isNaN(time)) return refuse(c, "at must be a time, such as 2026-12-20T14:00:00Z");
         if (time <= now()) return refuse(c, "Pick a time in the future");
         restarter.add(new Date(time).toISOString(), new URL(c.req.url).origin);
+        return c.json(current());
+      },
+    },
+    {
+      method: "POST",
+      path: "/restarts/now",
+      version: 1,
+      handler: async (c) => {
+        try {
+          await restarter.restartNow(new URL(c.req.url).origin);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          return c.json({ error: { code: "unreachable", message: `Couldn't list the failed nodes: ${reason}` } }, 502);
+        }
         return c.json(current());
       },
     },
