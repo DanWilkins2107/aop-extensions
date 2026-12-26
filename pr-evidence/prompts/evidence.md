@@ -16,6 +16,7 @@ Show a human what the work looks like, so they can approve or reject each piece 
 - Call `pr_evidence_upload` once per file, with its absolute path and a one-line caption saying what to look at.
 - Uploading a name again replaces that file and clears its verdict. Do that to fix one a reviewer rejected.
 - `pr_evidence_list` shows what's there, with each file's verdict and comment.
+- `pr_evidence_hide` takes files the reviewer is done with out of the review, by name prefix. The files and their verdicts stay.
 - `pr_evidence_clear` removes files that no longer apply: all of them, or those whose names start with a prefix.
 
 ## Hand over
