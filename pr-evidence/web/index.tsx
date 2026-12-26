@@ -2,9 +2,10 @@
 // through with prev and next or the arrow keys. Each has approve and reject buttons and a comment.
 // "Post review" sends the verdicts to the node's messages, where the next stage's agent reads them.
 // "Mark viewed" folds the panel to one line until a file is uploaded after it.
+// Files an agent hid are left out of all that, behind an "N hidden" button.
 
 import { type ComponentType, useCallback, useEffect, useState } from "react";
-import { BASE, hasNew, type Item, reviewText, type Status, type VerdictRequest, type Viewed } from "../shared/evidence.js";
+import { BASE, hasNew, type Item, reviewText, type Status, type VerdictRequest, type Viewed, visible } from "../shared/evidence.js";
 
 type DescriptionProps = { node: { id: string; stage: string }; reload: () => Promise<void> };
 
@@ -47,6 +48,50 @@ function Preview({ node, item }: { node: string; item: Item }) {
   );
 }
 
+/** The file's name, verdict and caption, then the file itself. */
+function FileView({ node, item }: { node: string; item: Item }) {
+  const status = item.verdict?.status;
+  return (
+    <>
+      <div className="section-head">
+        <h3 style={{ fontSize: 13, margin: 0 }}>
+          <a href={fileUrl(node, item)} target="_blank" rel="noreferrer">
+            {item.name}
+          </a>
+        </h3>
+        <span className={status === undefined ? "muted" : undefined} style={{ fontWeight: 600, color: status === "approved" ? "#1a7f37" : status === "rejected" ? "#cf222e" : undefined }}>
+          {status === undefined ? "Not reviewed" : status === "approved" ? "Approved" : "Rejected"}
+        </span>
+      </div>
+      {item.caption ? <p className="muted section-text">{item.caption}</p> : null}
+      <Preview node={node} item={item} />
+    </>
+  );
+}
+
+const CARD = { padding: "12px 0", borderTop: "1px solid var(--hairline)" } as const;
+
+/** The files an agent hid, folded to a count until opened. They're to look back at, not to review. */
+function Hidden({ node, items }: { node: string; items: Item[] }) {
+  const [open, setOpen] = useState(false);
+  if (items.length === 0) return null;
+  return (
+    <>
+      <button type="button" className="btn-quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {`${items.length} hidden ${open ? "▴" : "▸"}`}
+      </button>
+      {open
+        ? items.map((item) => (
+            <div key={item.id} style={CARD}>
+              <FileView node={node} item={item} />
+              {item.verdict?.comment ? <p className="section-text">{item.verdict.comment}</p> : null}
+            </div>
+          ))
+        : null}
+    </>
+  );
+}
+
 function Card({ node, item, onSaved }: { node: string; item: Item; onSaved: (item: Item) => void }) {
   const [comment, setComment] = useState(item.verdict?.comment ?? "");
   const [busy, setBusy] = useState(false);
@@ -69,19 +114,8 @@ function Card({ node, item, onSaved }: { node: string; item: Item; onSaved: (ite
 
   const status = item.verdict?.status;
   return (
-    <div style={{ padding: "12px 0", borderTop: "1px solid var(--hairline)" }}>
-      <div className="section-head">
-        <h3 style={{ fontSize: 13, margin: 0 }}>
-          <a href={fileUrl(node, item)} target="_blank" rel="noreferrer">
-            {item.name}
-          </a>
-        </h3>
-        <span className={status === undefined ? "muted" : undefined} style={{ fontWeight: 600, color: status === "approved" ? "#1a7f37" : status === "rejected" ? "#cf222e" : undefined }}>
-          {status === undefined ? "Not reviewed" : status === "approved" ? "Approved" : "Rejected"}
-        </span>
-      </div>
-      {item.caption ? <p className="muted section-text">{item.caption}</p> : null}
-      <Preview node={node} item={item} />
+    <div style={CARD}>
+      <FileView node={node} item={item} />
       <textarea rows={2} value={comment} placeholder="Comment" aria-label={`Comment on ${item.name}`} onChange={(e) => setComment(e.target.value)} style={{ marginTop: 8 }} />
       <div className="action-row">
         <button type="button" disabled={busy} onClick={() => void judge("approved")}>
@@ -106,7 +140,7 @@ function Card({ node, item, onSaved }: { node: string; item: Item; onSaved: (ite
 }
 
 function Evidence({ node, reload }: DescriptionProps) {
-  const [items, setItems] = useState<Item[] | null>(null);
+  const [all, setAll] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [posted, setPosted] = useState(false);
   const [viewedAt, setViewedAt] = useState<string | null>(null);
@@ -116,7 +150,7 @@ function Evidence({ node, reload }: DescriptionProps) {
   const load = useCallback(async () => {
     try {
       const [list, viewed] = await Promise.all([send<Item[]>("GET", itemsUrl(node.id)), send<Viewed>("GET", viewedUrl(node.id))]);
-      setItems(list);
+      setAll(list);
       setViewedAt(viewed.viewed_at);
       setError(null);
     } catch (failure) {
@@ -129,9 +163,10 @@ function Evidence({ node, reload }: DescriptionProps) {
     void load();
   }, [load, node]);
 
-  const count = items?.length ?? 0;
+  const items = visible(all ?? []);
+  const count = items.length;
   const [index, setIndex] = useState(0);
-  // The index stays put when files are added or cleared, so keep it in range.
+  // The index stays put when files are added, hidden or cleared, so keep it in range.
   const last = Math.max(count - 1, 0);
   const shown = Math.min(index, last);
   const step = useCallback((by: number) => setIndex((at) => Math.min(Math.max(Math.min(at, last) + by, 0), last)), [last]);
@@ -162,25 +197,27 @@ function Evidence({ node, reload }: DescriptionProps) {
       </section>
     );
   }
-  if (items === null) return null;
+  if (all === null) return null;
+  const hidden = <Hidden node={node.id} items={all.filter((item) => item.hidden)} />;
   if (items.length === 0) {
-    if (node.stage !== REVIEW_STAGE) return null;
+    if (all.length === 0 && node.stage !== REVIEW_STAGE) return null;
     return (
       <section className="panel" aria-label="Evidence">
         <h2>Evidence</h2>
-        <p className="muted section-text">No prototypes uploaded.</p>
+        <p className="muted section-text">{all.length === 0 ? "No prototypes uploaded." : "Nothing to review."}</p>
+        {hidden}
       </section>
     );
   }
 
   const saved = (item: Item) => {
     setPosted(false);
-    setItems((all) => (all ?? []).map((other) => (other.id === item.id ? item : other)));
+    setAll((before) => (before ?? []).map((other) => (other.id === item.id ? item : other)));
   };
 
   async function post() {
     try {
-      await send("POST", `${api}/nodes/${encodeURIComponent(node.id)}/messages`, { body: reviewText(items ?? []) });
+      await send("POST", `${api}/nodes/${encodeURIComponent(node.id)}/messages`, { body: reviewText(items) });
       setPosted(true);
       await reload();
     } catch (failure) {
@@ -243,6 +280,7 @@ function Evidence({ node, reload }: DescriptionProps) {
         </div>
       ) : null}
       <Card key={item.id} node={node.id} item={item} onSaved={saved} />
+      {hidden}
     </section>
   );
 }
