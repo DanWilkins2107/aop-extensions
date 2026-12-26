@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { type Item, MAX_ANY, MAX_BYTES, mb, PART_BYTES, type PartResponse, type Status, typeOf, type Viewed } from "../shared/evidence.js";
+import { type Item, MAX_ANY, MAX_BYTES, mb, PART_BYTES, type PartResponse, type Status, typeOf, type Viewed, visible } from "../shared/evidence.js";
 
 /** A request the store refuses, with the HTTP status to answer it with. */
 export class Refusal extends Error {
@@ -97,7 +97,7 @@ export function createStore(root: string = defaultRoot()) {
       return { upload: id, size };
     },
 
-    /** Adds the file, replacing any of the same name, whose verdict goes with it. */
+    /** Adds the file, replacing any of the same name, whose verdict goes with it. The new one isn't hidden, even if the old one was. */
     upload(node: string, upload: Upload): Item {
       const { name, caption, runId } = upload;
       const clean = cleanName(name);
@@ -153,6 +153,17 @@ export function createStore(root: string = defaultRoot()) {
       for (const item of gone) rmSync(fileOf(node, item), { force: true });
       save(node, kept);
       return gone.length;
+    },
+
+    /** Hides the node's evidence whose names start with `prefix`, returning how many files that newly hid. */
+    hide(node: string, prefix: string): number {
+      if (prefix === "") throw new Refusal(400, "prefix can't be empty");
+      const items = list(node);
+      const hiding = visible(items).filter((item) => item.name.startsWith(prefix));
+      if (hiding.length === 0) return 0;
+      for (const item of hiding) item.hidden = true;
+      save(node, items);
+      return hiding.length;
     },
 
     /** The item and its bytes. */

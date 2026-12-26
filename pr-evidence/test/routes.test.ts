@@ -57,6 +57,13 @@ describe("routes", () => {
     expect(await (await json("GET", `/nodes/${NODE}/items`)).json()).toEqual([]);
   });
 
+  it("hides by prefix", async () => {
+    await json("POST", `/nodes/${NODE}/items`, { name: "prototype-a.png", data: "eA==" });
+    expect(await (await json("POST", `/nodes/${NODE}/hide`, { prefix: "prototype-" })).json()).toEqual({ hidden: 1 });
+    expect(await (await json("GET", `/nodes/${NODE}/items`)).json()).toMatchObject([{ name: "prototype-a.png", hidden: true }]);
+    expect((await json("POST", `/nodes/${NODE}/hide`, {})).status).toBe(400);
+  });
+
   it("marks a node's evidence viewed", async () => {
     expect(await (await json("GET", `/nodes/${NODE}/viewed`)).json()).toEqual({ viewed_at: null });
     const marked = await (await json("PUT", `/nodes/${NODE}/viewed`)).json();

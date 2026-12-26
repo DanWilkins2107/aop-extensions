@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createStore, Refusal, type Store } from "../server/store.js";
-import { hasNew } from "../shared/evidence.js";
+import { hasNew, visible } from "../shared/evidence.js";
 
 const NODE = "e904a1a1-d096-4c79-8bcf-787c2164840b";
 const b64 = (text: string) => Buffer.from(text).toString("base64");
@@ -104,6 +104,31 @@ describe("store", () => {
     expect(store.list(NODE)).toEqual([]);
     expect(readdirSync(root)).toEqual([]);
     expect(store.clear(NODE)).toBe(0);
+  });
+
+  it("hides files by prefix, keeping them and their verdicts, until uploaded again", () => {
+    const proto = store.upload(NODE, { name: "prototype-a.png", data: b64("a"), runId: null });
+    store.upload(NODE, { name: "build-a.png", data: b64("b"), runId: null });
+    const { verdict } = store.judge(NODE, proto.id, "approved", "nice");
+    const names = () => visible(store.list(NODE)).map((item) => item.name);
+
+    expect(store.hide(NODE, "prototype-")).toBe(1);
+    expect(names()).toEqual(["build-a.png"]);
+    expect(store.list(NODE)[0]).toEqual({ ...proto, verdict, hidden: true });
+    expect(store.file(NODE, proto.id).bytes.toString()).toBe("a");
+    expect(store.hide(NODE, "prototype-")).toBe(0);
+    expect(refusal(() => store.hide(NODE, "")).status).toBe(400);
+
+    store.upload(NODE, { name: "prototype-a.png", data: b64("again"), runId: null });
+    expect(names()).toEqual(["prototype-a.png", "build-a.png"]);
+  });
+
+  it("doesn't count a hidden file as new", () => {
+    const item = store.upload(NODE, { name: "a.png", data: b64("a"), runId: null });
+    const before = new Date(Date.parse(item.uploaded_at) - 1).toISOString();
+    expect(hasNew(store.list(NODE), before)).toBe(true);
+    store.hide(NODE, "a");
+    expect(hasNew(store.list(NODE), before)).toBe(false);
   });
 
   it("marks a node's evidence viewed, and counts later uploads as new", async () => {

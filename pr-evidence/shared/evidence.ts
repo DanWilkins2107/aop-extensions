@@ -25,7 +25,12 @@ export interface Item {
   run_id: string | null;
   /** Null until reviewed. */
   verdict: Verdict | null;
+  /** True once an agent hides it from the review. Its file, verdict and comment stay. */
+  hidden?: boolean;
 }
+
+/** The files up for review: those not hidden. */
+export const visible = (items: Item[]): Item[] => items.filter((item) => !item.hidden);
 
 /** A file sent whole as `data`, or sent earlier in parts as `upload` (see `PartRequest`). */
 export type UploadRequest = { name: string; caption?: string } & ({ data: string } | { upload: string });
@@ -48,9 +53,14 @@ export interface Viewed {
   viewed_at: string | null;
 }
 
-/** Whether any file came after the node's evidence was last marked viewed. True if it never was. */
+/** Whether any file not hidden came after the node's evidence was last marked viewed. True if it never was. */
 export function hasNew(items: Item[], viewedAt: string | null): boolean {
-  return viewedAt === null || items.some((item) => item.uploaded_at > viewedAt);
+  return viewedAt === null || visible(items).some((item) => item.uploaded_at > viewedAt);
+}
+
+export interface HideRequest {
+  /** Hides the files whose names start with this. */
+  prefix: string;
 }
 
 export interface VerdictRequest {
@@ -96,13 +106,14 @@ export function typeOf(name: string): { kind: Kind; mime: string } | null {
 /** Where the extension's routes are, below the API's prefix. */
 export const BASE = "/ext/pr-evidence";
 
-/** The message "Post review" sends: one line per reviewed file. */
+/** The message "Post review" sends: one line per reviewed file, leaving out hidden ones. */
 export function reviewText(items: Item[]): string {
-  const reviewed = items.filter((item) => item.verdict !== null);
+  const shown = visible(items);
+  const reviewed = shown.filter((item) => item.verdict !== null);
   const lines = reviewed.map((item) => {
     const { status, comment } = item.verdict!;
     return `- **${item.name}**: ${status}${comment ? `. ${comment}` : ""}`;
   });
-  const waiting = items.length - reviewed.length;
+  const waiting = shown.length - reviewed.length;
   return ["Evidence review:", ...lines, ...(waiting > 0 ? [`- ${waiting} not reviewed`] : [])].join("\n");
 }

@@ -1,9 +1,9 @@
 // The routes, under `/api/ext/pr-evidence`: list a node's evidence, upload a file (whole, or in
-// parts when it's too big for one request), serve it, record a reviewer's verdict on it, and clear it.
+// parts when it's too big for one request), serve it, record a reviewer's verdict on it, hide it, and clear it.
 // The reviewer can also mark a node's evidence viewed, so only files uploaded later show as new.
 
 import type { Context, Route } from "@aop/server";
-import type { PartRequest, UploadRequest, VerdictRequest } from "../shared/evidence.js";
+import type { HideRequest, PartRequest, UploadRequest, VerdictRequest } from "../shared/evidence.js";
 import { createStore, Refusal, type Store } from "./store.js";
 
 const RUN_ID_HEADER = "x-aop-run-id";
@@ -37,6 +37,12 @@ function partOf(body: Record<string, unknown>): PartRequest {
   if (typeof data !== "string") throw new Refusal(400, "data must be a string");
   if (upload !== undefined && typeof upload !== "string") throw new Refusal(400, "upload must be a string");
   return { data, ...(upload !== undefined ? { upload } : {}) };
+}
+
+function hideOf(body: Record<string, unknown>): HideRequest {
+  const { prefix } = body;
+  if (typeof prefix !== "string") throw new Refusal(400, "prefix must be a string");
+  return { prefix };
 }
 
 function verdictOf(body: Record<string, unknown>): VerdictRequest {
@@ -80,6 +86,15 @@ export function routes(store: Store): Route[] {
       path: "/nodes/:node/items",
       version: 1,
       handler: guarded((c) => c.json({ removed: store.clear(c.req.param("node") ?? "", c.req.query("prefix") ?? "") })),
+    },
+    {
+      method: "POST",
+      path: "/nodes/:node/hide",
+      version: 1,
+      handler: guarded(async (c) => {
+        const { prefix } = hideOf(await bodyOf(c));
+        return c.json({ hidden: store.hide(c.req.param("node") ?? "", prefix) });
+      }),
     },
     {
       method: "POST",
