@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { clear, describe as describeItems, list, upload } from "../mcp/index.js";
+import { clear, describe as describeItems, hide, list, upload } from "../mcp/index.js";
 import { type Item, reviewText } from "../shared/evidence.js";
 
 const item = (name: string, verdict: Item["verdict"], caption = ""): Item => ({
@@ -86,7 +86,16 @@ describe("pr_evidence_list", () => {
       item("c.png", null),
     ]);
     expect(await list.run({ node_id: "n1" }, api)).toBe(["- a.png (Wide): approved", "- b.png: rejected: Too dark", "- c.png: not reviewed"].join("\n"));
+    expect(describeItems([{ ...item("d.png", null, "Old"), hidden: true }])).toBe("- d.png (Old) [hidden]: not reviewed");
     expect(describeItems([])).toBe("No evidence yet.");
+  });
+});
+
+describe("pr_evidence_hide", () => {
+  it("hides by prefix", async () => {
+    const { api, calls } = fakeApi(() => ({ hidden: 1 }));
+    expect(await hide.run({ node_id: "n1", prefix: "prototype-" }, api)).toBe("Hid 1 file.");
+    expect(calls).toEqual([{ method: "POST", path: "/ext/pr-evidence/nodes/n1/hide", body: { prefix: "prototype-" } }]);
   });
 });
 
@@ -100,6 +109,11 @@ describe("pr_evidence_clear", () => {
 });
 
 describe("reviewText", () => {
+  it("leaves hidden files out", () => {
+    const approved = { status: "approved" as const, comment: "", at: "" };
+    expect(reviewText([{ ...item("old.png", approved), hidden: true }, item("a.png", approved)])).toBe("Evidence review:\n- **a.png**: approved");
+  });
+
   it("has a line per reviewed file, and counts the rest", () => {
     const text = reviewText([item("a.png", { status: "approved", comment: "", at: "" }), item("b.png", { status: "rejected", comment: "Too dark", at: "" }), item("c.png", null)]);
     expect(text).toBe(["Evidence review:", "- **a.png**: approved", "- **b.png**: rejected. Too dark", "- 1 not reviewed"].join("\n"));

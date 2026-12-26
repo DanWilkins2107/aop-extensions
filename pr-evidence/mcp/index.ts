@@ -1,10 +1,10 @@
-// The agents' tools: upload a file of evidence to a node, read back the reviewer's verdicts, and clear it.
+// The agents' tools: upload a file of evidence to a node, read back the reviewer's verdicts, hide it, and clear it.
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import type { McpExtension, ToolDefinition } from "@aop/mcp";
 import { z } from "zod";
-import { BASE, type Item, MAX_BYTES, mb, PART_BYTES, type PartRequest, type PartResponse, typeOf, type UploadRequest } from "../shared/evidence.js";
+import { BASE, type HideRequest, type Item, MAX_BYTES, mb, PART_BYTES, type PartRequest, type PartResponse, typeOf, type UploadRequest } from "../shared/evidence.js";
 
 const items = (node: string) => `${BASE}/nodes/${encodeURIComponent(node)}/items`;
 const parts = (node: string) => `${BASE}/nodes/${encodeURIComponent(node)}/parts`;
@@ -25,13 +25,13 @@ function* chunks(path: string, size: number): Generator<string> {
   }
 }
 
-/** One line per item: its name, caption and verdict. */
+/** One line per item: its name, caption and verdict, and whether it's hidden. */
 export function describe(list: Item[]): string {
   if (list.length === 0) return "No evidence yet.";
   return list
     .map((item) => {
       const verdict = item.verdict === null ? "not reviewed" : `${item.verdict.status}${item.verdict.comment ? `: ${item.verdict.comment}` : ""}`;
-      return `- ${item.name}${item.caption ? ` (${item.caption})` : ""}: ${verdict}`;
+      return `- ${item.name}${item.caption ? ` (${item.caption})` : ""}${item.hidden ? " [hidden]" : ""}: ${verdict}`;
     })
     .join("\n");
 }
@@ -46,7 +46,7 @@ export const upload = define({
   description: [
     "Upload one file of evidence to a node, for a human to review there: a screenshot, a screen recording, or a",
     "prototype as a self-contained HTML page. Takes png, jpg, gif, webp, svg or html up to 10 MB, and mp4 or webm up to 50 MB.",
-    "Uploading a file of the same name again replaces it and clears its verdict.",
+    "Uploading a file of the same name again replaces it, clears its verdict, and shows it if it was hidden.",
   ].join(" "),
   input: {
     node_id: nodeId,
@@ -83,11 +83,29 @@ export const upload = define({
 
 export const list = define({
   name: "pr_evidence_list",
-  description: "List a node's evidence, with each file's verdict (approved or rejected) and the reviewer's comment.",
+  description: "List a node's evidence, with each file's verdict (approved or rejected) and the reviewer's comment. Hidden files are listed too, marked [hidden].",
   input: { node_id: nodeId },
   annotations: { readOnlyHint: true },
   async run({ node_id }, api) {
     return describe(await api.json<Item[]>("GET", items(node_id)));
+  },
+});
+
+export const hide = define({
+  name: "pr_evidence_hide",
+  description: [
+    "Hide a node's evidence whose names start with a prefix, so the reviewer isn't shown it again.",
+    "The files, verdicts and comments stay, and pr_evidence_list still lists them. Uploading a file of the same name shows it again.",
+  ].join(" "),
+  input: {
+    node_id: nodeId,
+    prefix: z.string().min(1).describe("Hide only files whose names start with this, such as `prototype-`."),
+  },
+  writes: true,
+  async run({ node_id, prefix }, api) {
+    const body: HideRequest = { prefix };
+    const { hidden } = await api.json<{ hidden: number }>("POST", `${BASE}/nodes/${encodeURIComponent(node_id)}/hide`, body);
+    return `Hid ${hidden} file${hidden === 1 ? "" : "s"}.`;
   },
 });
 
@@ -106,4 +124,4 @@ export const clear = define({
   },
 });
 
-export default { tools: [upload, list, clear] } satisfies McpExtension;
+export default { tools: [upload, list, hide, clear] } satisfies McpExtension;
