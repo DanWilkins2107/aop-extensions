@@ -1,8 +1,10 @@
 // A "Restart failed agents at" link in the top bar, beside the agent limit, to a page that queues
 // times, such as when a rate limit resets. At each one, or on "Now", every failed node retries.
 
+import type { ExtensionPageProps } from "@aop/web";
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { restartAfterReset, USAGE_EXTENSION, USAGE_URL, type Usage } from "../shared/rateLimit.js";
 import { BASE, type RestartRequest, type Restarts } from "../shared/restarts.js";
 
 const TITLE = "Restart failed agents at";
@@ -43,7 +45,47 @@ const formatted = (iso: string) =>
 
 const row = { display: "flex", alignItems: "center", gap: 8, marginTop: 12 } as const;
 
-function RestartsPage() {
+/** Why there's no reset time to offer. */
+const CHECKING = "Checking when Claude's rate limit resets…";
+const UNREADABLE = "Couldn't read Claude's rate limit.";
+const NO_RESET = "No upcoming reset known: it comes from the latest Claude run that reported its limits.";
+
+/** Queues a restart for just after Claude's rate limit resets, as claude-usage last read it. */
+function AfterResetButton({ busy, onPick }: { busy: boolean; onPick: (at: string) => void }) {
+  const [at, setAt] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(CHECKING);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const response = await fetch(USAGE_URL);
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        const next = restartAfterReset((await response.json()) as Usage, Date.now());
+        setAt(next);
+        setProblem(next === null ? NO_RESET : null);
+      } catch {
+        setAt(null);
+        setProblem(UNREADABLE);
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      <button type="button" disabled={busy || at === null} onClick={() => at !== null && onPick(at)}>
+        Next rate limit reset{at === null ? "" : ` (${formatted(at)})`}
+      </button>
+      <p className="muted">
+        {problem} Claude only: for other agents, add a time or use Now.
+      </p>
+    </div>
+  );
+}
+
+function RestartsPage({ hasExtension }: ExtensionPageProps) {
   const [times, setTimes] = useState<string[] | null>(null);
   const [value, setValue] = useState(nextHour);
   const [busy, setBusy] = useState(false);
@@ -97,6 +139,9 @@ function RestartsPage() {
           Now
         </button>
       </form>
+      {hasExtension(USAGE_EXTENSION) ? (
+        <AfterResetButton busy={busy} onPick={(at) => void act(send("POST", URL_, { at }))} />
+      ) : null}
       {error ? (
         <p className="form-error" role="alert">
           {error}
