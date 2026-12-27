@@ -27,13 +27,15 @@ export interface Item {
   verdict: Verdict | null;
   /** True once an agent hides it from the review. Its file, verdict and comment stay. */
   hidden?: boolean;
+  /** Where a video starts playing, in seconds. Left out when it plays from the beginning. */
+  start?: number;
 }
 
 /** The files up for review: those not hidden. */
 export const visible = (items: Item[]): Item[] => items.filter((item) => !item.hidden);
 
 /** A file sent whole as `data`, or sent earlier in parts as `upload` (see `PartRequest`). */
-export type UploadRequest = { name: string; caption?: string } & ({ data: string } | { upload: string });
+export type UploadRequest = { name: string; caption?: string; start?: number } & ({ data: string } | { upload: string });
 
 /** One part of a file too big for one request. Leave `upload` out of the first; send the ID it answers with on the rest. */
 export interface PartRequest {
@@ -61,6 +63,11 @@ export function hasNew(items: Item[], viewedAt: string | null): boolean {
 export interface HideRequest {
   /** Hides the files whose names start with this. */
   prefix: string;
+}
+
+export interface StartRequest {
+  /** Seconds into the video. 0 plays it from the beginning. */
+  start: number;
 }
 
 export interface VerdictRequest {

@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { type Item, MAX_ANY, MAX_BYTES, mb, PART_BYTES, type PartResponse, type Status, typeOf, type Viewed, visible } from "../shared/evidence.js";
+import { secondsOf } from "./duration.js";
 
 /** A request the store refuses, with the HTTP status to answer it with. */
 export class Refusal extends Error {
@@ -40,11 +41,21 @@ function cleanName(name: string): string {
 }
 
 /** A file sent whole as `data`, or in parts already sent to `upload`. */
-export type Upload = { name: string; caption?: string; runId: string | null } & ({ data: string } | { upload: string });
+export type Upload = { name: string; caption?: string; start?: number; runId: string | null } & ({ data: string } | { upload: string });
 
 function decoded(data: string): Buffer {
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new Refusal(400, "data must be the file's bytes in base64");
   return Buffer.from(data, "base64");
+}
+
+/** Refuses a `start` that isn't inside the video. */
+function checkStart(start: number, { name, kind, mime }: Pick<Item, "name" | "kind" | "mime">, bytes: Buffer): void {
+  if (kind !== "video") throw new Refusal(400, `"${name}" isn't a video, so it can't have a start`);
+  if (!Number.isFinite(start) || start < 0) throw new Refusal(400, "start must be 0 or more seconds");
+  if (start === 0) return;
+  const seconds = secondsOf(bytes, mime);
+  if (seconds === null) throw new Refusal(400, `Can't set a start: "${name}" doesn't say how long it is`);
+  if (start >= seconds) throw new Refusal(400, `start is ${start} seconds, but "${name}" is only ${seconds.toFixed(1)} seconds long`);
 }
 
 export function createStore(root: string = defaultRoot()) {
@@ -99,7 +110,7 @@ export function createStore(root: string = defaultRoot()) {
 
     /** Adds the file, replacing any of the same name, whose verdict goes with it. The new one isn't hidden, even if the old one was. */
     upload(node: string, upload: Upload): Item {
-      const { name, caption, runId } = upload;
+      const { name, caption, start, runId } = upload;
       const clean = cleanName(name);
       const type = typeOf(clean);
       if (type === null) throw new Refusal(400, `"${clean}" isn't a type taken: png, jpg, gif, webp, svg, mp4, webm or html`);
@@ -115,6 +126,14 @@ export function createStore(root: string = defaultRoot()) {
         if (part !== null) rmSync(part, { force: true });
         throw new Refusal(413, `"${clean}" is ${length} bytes, over the ${mb(max)} limit for ${type.kind === "html" ? "html" : `${type.kind}s`}`);
       }
+      if (start !== undefined) {
+        try {
+          checkStart(start, { name: clean, ...type }, bytes ?? readFileSync(part!));
+        } catch (error) {
+          if (part !== null) rmSync(part, { force: true });
+          throw error;
+        }
+      }
 
       const item: Item = {
         id: randomUUID(),
@@ -125,6 +144,7 @@ export function createStore(root: string = defaultRoot()) {
         uploaded_at: new Date().toISOString(),
         run_id: runId,
         verdict: null,
+        ...(start ? { start } : {}),
       };
       const items = list(node);
       const old = items.findIndex((other) => other.name === clean);
@@ -173,6 +193,18 @@ export function createStore(root: string = defaultRoot()) {
       const path = fileOf(node, item);
       if (!existsSync(path)) throw new Refusal(404, `Evidence ${id}'s file is missing`);
       return { item, bytes: readFileSync(path) };
+    },
+
+    /** Sets where the video starts playing. Its verdict stays, since the file is the same. */
+    setStart(node: string, id: string, start: number): Item {
+      const { item: old, bytes } = this.file(node, id);
+      checkStart(start, old, bytes);
+      const { items, at } = find(node, id);
+      const item: Item = { ...old, start };
+      if (start === 0) delete item.start;
+      items[at] = item;
+      save(node, items);
+      return item;
     },
 
     /** When the node's evidence was last marked viewed. */
