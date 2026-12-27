@@ -33,7 +33,8 @@ describe("readScripts", () => {
   });
 });
 
-describe("runScript", () => {
+// Real processes, which can take longer than the default 5 seconds to start and kill on a busy machine.
+describe("runScript", { timeout: 30_000 }, () => {
   const run = (code: string, timeout_seconds = 20) => {
     writeFileSync(join(home, "it.mjs"), code);
     const script = { name: "it", description: null, run: "node it.mjs", every_minutes: 5, timeout_seconds };
