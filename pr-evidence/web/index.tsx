@@ -15,7 +15,8 @@ const REVIEW_STAGE = "prototype_review";
 const api = "/api";
 const itemsUrl = (node: string) => `${api}${BASE}/nodes/${encodeURIComponent(node)}/items`;
 const viewedUrl = (node: string) => `${api}${BASE}/nodes/${encodeURIComponent(node)}/viewed`;
-const fileUrl = (node: string, item: Item) => `${itemsUrl(node)}/${item.id}/file`;
+/** A video's opens at its start. */
+const fileUrl = (node: string, item: Item) => `${itemsUrl(node)}/${item.id}/file${item.start ? `#t=${item.start}` : ""}`;
 
 async function send<T>(method: string, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method };
@@ -34,9 +35,24 @@ async function send<T>(method: string, url: string, body?: unknown): Promise<T> 
 
 const PREVIEW = { width: "100%", maxHeight: 420, border: "1px solid var(--border)", borderRadius: 6, background: "white" } as const;
 
+/** Plays from `start`, and goes back there if the reviewer scrubs or replays from before it. */
+function Video({ src, start }: { src: string; start: number }) {
+  return (
+    <video
+      src={src}
+      controls
+      style={PREVIEW}
+      onSeeking={(e) => {
+        // The browser may land a hair before the time it's given.
+        if (e.currentTarget.currentTime < start - 0.05) e.currentTarget.currentTime = start;
+      }}
+    />
+  );
+}
+
 function Preview({ node, item }: { node: string; item: Item }) {
   const src = fileUrl(node, item);
-  if (item.kind === "video") return <video src={src} controls style={PREVIEW} />;
+  if (item.kind === "video") return <Video src={src} start={item.start ?? 0} />;
   if (item.kind === "html") {
     // No allow-same-origin: the prototype's scripts run, but can't reach AOP's API.
     return <iframe src={src} title={item.name} sandbox="allow-scripts" style={{ ...PREVIEW, height: 420 }} />;
