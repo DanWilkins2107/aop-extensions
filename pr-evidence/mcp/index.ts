@@ -1,10 +1,10 @@
-// The agents' tools: upload a file of evidence to a node, read back the reviewer's verdicts, hide it, and clear it.
+// The agents' tools: upload a file of evidence to a node, set where a video starts, read back the reviewer's verdicts, hide it, and clear it.
 
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import type { McpExtension, ToolDefinition } from "@aop/mcp";
 import { z } from "zod";
-import { BASE, type HideRequest, type Item, MAX_BYTES, mb, PART_BYTES, type PartRequest, type PartResponse, typeOf, type UploadRequest } from "../shared/evidence.js";
+import { BASE, type HideRequest, type Item, MAX_BYTES, mb, PART_BYTES, type PartRequest, type PartResponse, type StartRequest, typeOf, type UploadRequest } from "../shared/evidence.js";
 
 const items = (node: string) => `${BASE}/nodes/${encodeURIComponent(node)}/items`;
 const parts = (node: string) => `${BASE}/nodes/${encodeURIComponent(node)}/parts`;
@@ -25,13 +25,13 @@ function* chunks(path: string, size: number): Generator<string> {
   }
 }
 
-/** One line per item: its name, caption and verdict, and whether it's hidden. */
+/** One line per item: its name, caption and verdict, whether it's hidden, and where a video starts. */
 export function describe(list: Item[]): string {
   if (list.length === 0) return "No evidence yet.";
   return list
     .map((item) => {
       const verdict = item.verdict === null ? "not reviewed" : `${item.verdict.status}${item.verdict.comment ? `: ${item.verdict.comment}` : ""}`;
-      return `- ${item.name}${item.caption ? ` (${item.caption})` : ""}${item.hidden ? " [hidden]" : ""}: ${verdict}`;
+      return `- ${item.name}${item.caption ? ` (${item.caption})` : ""}${item.hidden ? " [hidden]" : ""}${item.start ? ` [starts at ${item.start}s]` : ""}: ${verdict}`;
     })
     .join("\n");
 }
@@ -40,6 +40,8 @@ export function describe(list: Item[]): string {
 const define = <Shape extends z.ZodRawShape>(tool: ToolDefinition<Shape>): ToolDefinition<Shape> => tool;
 
 const nodeId = z.string().min(1).describe("The node the evidence is for. Your own node's ID is in your prompt.");
+
+const START = "The reviewer can't scrub back before it. Must be before the video's end.";
 
 export const upload = define({
   name: "pr_evidence_upload",
@@ -52,9 +54,10 @@ export const upload = define({
     node_id: nodeId,
     path: z.string().min(1).describe("The file's absolute path. Its name is what the reviewer sees, so make it say what it shows."),
     caption: z.string().optional().describe("One line on what it shows, or what to look at."),
+    start: z.number().min(0).optional().describe(`Videos only: the second to start playing at, to skip a blank opening. ${START}`),
   },
   writes: true,
-  async run({ node_id, path, caption }, api) {
+  async run({ node_id, path, caption, start }, api) {
     if (!isAbsolute(path)) throw new Error(`${path} must be an absolute path`);
     const name = basename(path);
     const type = typeOf(name);
@@ -63,7 +66,7 @@ export const upload = define({
     if (size > MAX_BYTES[type.kind]) throw new Error(`${name} is ${size} bytes, over the ${mb(MAX_BYTES[type.kind])} limit`);
     // Checks the node is there before sending the file.
     await api.json("GET", `/nodes/${encodeURIComponent(node_id)}`);
-    const extra = caption !== undefined ? { caption } : {};
+    const extra = { ...(caption !== undefined ? { caption } : {}), ...(start !== undefined ? { start } : {}) };
     let body: UploadRequest;
     if (size <= PART_BYTES) {
       body = { name, data: [...chunks(path, size)].join(""), ...extra };
@@ -78,6 +81,24 @@ export const upload = define({
     }
     const item = await api.json<Item>("POST", items(node_id), body);
     return `Uploaded ${item.name}. The reviewer sees it on the node's page.`;
+  },
+});
+
+export const setStart = define({
+  name: "pr_evidence_set_start",
+  description: "Change where an uploaded video starts playing, to skip a blank opening. The file, its verdict and its comment stay.",
+  input: {
+    node_id: nodeId,
+    name: z.string().min(1).describe("The video's name, as pr_evidence_list shows it."),
+    start: z.number().min(0).describe(`The second to start playing at, or 0 for the beginning. ${START}`),
+  },
+  writes: true,
+  async run({ node_id, name, start }, api) {
+    const item = (await api.json<Item[]>("GET", items(node_id))).find((other) => other.name === name);
+    if (item === undefined) throw new Error(`The node has no evidence called ${name}`);
+    const body: StartRequest = { start };
+    await api.json<Item>("PUT", `${items(node_id)}/${item.id}/start`, body);
+    return `${name} now starts at ${start} seconds.`;
   },
 });
 
@@ -124,4 +145,4 @@ export const clear = define({
   },
 });
 
-export default { tools: [upload, list, hide, clear] } satisfies McpExtension;
+export default { tools: [upload, setStart, list, hide, clear] } satisfies McpExtension;
