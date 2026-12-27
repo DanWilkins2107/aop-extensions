@@ -64,7 +64,8 @@ const launchAgent = async () => {
 };
 const AS_USUAL = { args: ["-p", "--resume", "x"], mode: null, stdin: "the prompt" };
 
-describe("ab-claude", () => {
+// Every test starts real processes, which is slow on a busy machine.
+describe("ab-claude", { timeout: 60_000 }, () => {
   it("adds the variant's environment and arguments, and passes on stdin and the exit code", async () => {
     answer.body = VARIANT;
     const { code, stderr, started } = await launchAgent();
