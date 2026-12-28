@@ -6,6 +6,8 @@ import { readScripts } from "../server/config.js";
 import { runScript } from "../server/run.js";
 // @ts-expect-error A plain script, with no types.
 import { childFor, failuresOnHead } from "../scripts/check_main.mjs";
+// @ts-expect-error A plain script, with no types.
+import { childFor as mutationChildFor, fixMergedSince, newestRunIfFailed } from "../scripts/check_mutation.mjs";
 
 let home: string;
 beforeEach(() => {
@@ -76,5 +78,41 @@ describe("check_main", () => {
   it("reports nothing while a run is unfinished, or with no runs", () => {
     expect(failuresOnHead([ciRun("CI", "failure"), ciRun("Lint", "", "new", "in_progress")])).toEqual([]);
     expect(failuresOnHead([])).toEqual([]);
+  });
+});
+
+describe("check_mutation", () => {
+  const mutationRun = (conclusion: string, event = "schedule", status = "completed") => ({
+    conclusion,
+    createdAt: "2026-01-02T10:00:00Z",
+    event,
+    headSha: "abc",
+    status,
+    url: "https://ci/mutation",
+  });
+
+  it("reports the newest finished nightly or manual run, if it failed", () => {
+    const failed = mutationRun("failure");
+    const ignored = [mutationRun("", "schedule", "in_progress"), mutationRun("success", "pull_request"), mutationRun("cancelled")];
+    expect(newestRunIfFailed([...ignored, failed])).toBe(failed);
+    expect(newestRunIfFailed([mutationRun("timed_out", "workflow_dispatch")])).not.toBeNull();
+    expect(newestRunIfFailed([mutationRun("success"), failed])).toBeNull();
+    expect(newestRunIfFailed([])).toBeNull();
+  });
+
+  it("only counts a fix merged after the run started, by its title", () => {
+    const pr = (title: string, mergedAt: string) => ({ title, mergedAt });
+    const run = mutationRun("failure");
+    expect(fixMergedSince(run, [pr("Mutation-fix: kill mutants", "2026-01-02T11:00:00Z")])).toBe(true);
+    expect(fixMergedSince(run, [pr("mutation-fix: kill mutants", "2026-01-02T09:00:00Z")])).toBe(false);
+    expect(fixMergedSince(run, [pr("Run mutation testing on mutation-fix PRs", "2026-01-02T11:00:00Z")])).toBe(false);
+  });
+
+  it("links the run, and says how to title the PR", () => {
+    expect(mutationChildFor("main", mutationRun("failure"))).toEqual({
+      key: "mutation-broken",
+      title: "Fix main: mutation",
+      body: "The mutation run failed on main at abc: https://ci/mutation\n\nTitle the PR `mutation-fix: ...`, so mutation testing runs on it.",
+    });
   });
 });
