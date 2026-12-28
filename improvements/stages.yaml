@@ -1,0 +1,21 @@
+# The improvements project's process: how a change to your skills or stage prompts is drafted,
+# reviewed and applied. Name this file under project_stages in config.yaml, or a copy to change it.
+# At a human stage, the improvement's page also offers Save locally, which writes the proposals the
+# human is looking at to their real files and finishes the improvement. No agent stage writes them.
+# One stage name means something here: an outcome leading to raise_pr is hidden unless the
+# improvements folder is inside a git repo.
+
+start: improvement
+
+stages:
+  draft_change:  { turn: agent, color: "#5c7cfa", prompt: "improvements:draft_change.md" }
+  review_change: { turn: human, color: "#9775fa" }
+  raise_pr:      { turn: agent, color: "#12b886", prompt: "improvements:raise_pr.md" }
+
+types:
+  improvement:
+    start: draft_change
+    stages:
+      draft_change:  { next: { drafted: review_change } }
+      review_change: { next: { raise_pr: raise_pr, redraft: draft_change } }
+      raise_pr:      { next: { done: done } }
