@@ -6,7 +6,7 @@ import { aopHome } from "./store.js";
 
 /** AOP's API, at a base such as `http://localhost:4317`. */
 export interface Aop {
-  /** Every failed node, in every project and among the improvements. */
+  /** Every failed node, in every project. */
   failed(base: string): Promise<string[]>;
   retry(base: string, node: string): Promise<void>;
 }
@@ -39,8 +39,7 @@ export const httpAop: Aop = {
   async failed(base) {
     const projects = await call<{ id: string }[]>(base, "GET", "/projects");
     const lists = await Promise.all(projects.map((p) => call<Staged[]>(base, "GET", `/projects/${encodeURIComponent(p.id)}/nodes`)));
-    const improvements = await call<{ improvements: { node: Staged }[] }>(base, "GET", "/improvements");
-    return [...lists.flat(), ...improvements.improvements.map((i) => i.node)].filter((n) => n.stage === "failed").map((n) => n.id);
+    return lists.flat().filter((n) => n.stage === "failed").map((n) => n.id);
   },
   async retry(base, node) {
     await call(base, "POST", `/nodes/${encodeURIComponent(node)}/retry`);
