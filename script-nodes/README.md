@@ -62,18 +62,5 @@ It prints nothing when there's nothing to do, or the children to create, at most
 ## check_main
 Creates one child when any GitHub Actions run failed on the newest commit of the project's default branch. It waits for every run on that commit to finish. Needs `gh`, logged in, and a project with a path.
 
-## check_mutation
-Creates one child when the newest finished nightly or manual run of the `mutation` workflow failed on the project's default branch. It stays quiet if a PR with a title starting `mutation-fix` has merged since that run started. Needs the same as check_main.
-
-```yaml
-check_mutation:
-  description: Asks for a fix when the nightly mutation run fails.
-  run: node ../aop-extensions/script-nodes/scripts/check_mutation.mjs
-  every_minutes: 1440
-  timeout_seconds: 600    # generous, as a timeout waits a day to try again
-```
-
-The first run sets the time of day, so pick the script once the nightly run has usually finished.
-
 ## Develop
 In this folder, `npm install`, then `npm test`. `package.json` and `node_modules` are for the tests only: AOP's build skips both, and the extension's code runs on AOP's own dependencies.
