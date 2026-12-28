@@ -42,10 +42,18 @@ export interface NodeState {
   improvement: Improvement | null;
 }
 
+/** The project improvements live in, for the Improvements tab. */
+export interface ImprovementsProject {
+  /** Null until improvements are set up. */
+  id: string | null;
+  /** What's missing, when they aren't. */
+  problem: string | null;
+}
+
 export interface CaptureRequest {
   body: string;
-  /** The message it came from. */
-  source: { node_id: string; message_id: string };
+  /** The message it came from. Left out for one written on the Improvements tab. */
+  source?: { node_id: string; message_id: string };
 }
 
 export interface ProposeRequest {
@@ -65,6 +73,17 @@ export interface SaveRequest {
 export interface SaveResult {
   /** Absolute paths. */
   written: string[];
+}
+
+/** The line of a captured improvement's description that links to its message. `sourceOf` reads it back. */
+export const sourceLine = (title: string, node: string, message: string, project: string) =>
+  // Brackets in the title would end the link's text early.
+  `From [${title.replaceAll(/[[\]]/g, "")}](/n/${node}#m-${message}) in ${project}:`;
+
+/** Where a description says its improvement came from, or null if it doesn't. */
+export function sourceOf(description: string): { project: string; title: string } | null {
+  const [, title, project] = /^From \[([^\]]*)\]\(\/n\/[^)]*\) in (.*):$/m.exec(description) ?? [];
+  return title === undefined || project === undefined ? null : { project, title };
 }
 
 /** Stages where an improvement is over, so its proposals can't change. */

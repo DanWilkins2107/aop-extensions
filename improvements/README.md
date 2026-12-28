@@ -2,10 +2,11 @@
 
 An AOP extension for changing how agents work. Turn a message into an improvement, an agent drafts the change to a skill or stage prompt, and you review it as a diff, then save it or have a PR raised.
 
-An improvement is an ordinary node, in a project you set aside for them.
+An improvement is an ordinary node, in a project you set aside for them. The Improvements tab stands in for that project.
 
 ## What it adds
-- **A + on every message** outside that project, to make an improvement from it. You can also create one there with New node.
+- **An Improvements tab** on the home page, with every improvement, New improvement, and a link to the project's settings. The project isn't listed under Projects.
+- **A + on every message** outside that project, to make an improvement from it.
 - **Proposed changes** on an improvement's page: each file as a diff against the real one, which you can edit.
 - **Save locally** at a human stage: writes the proposals you're looking at to their real files, and finishes the improvement.
 - **Tools** for agents: `improvements_proposals`, `improvements_propose` and `improvements_withdraw`. None writes a real file.
@@ -32,7 +33,7 @@ Proposals are kept in `~/.aop/ext-data/improvements`.
    path: ./skills          # the folder improvements may change; this is the default
    ```
 
-4. Restart `aop serve`. Later edits to `improvements.yaml` apply without a restart.
+4. Restart `aop serve`. Later edits to `improvements.yaml` apply without a restart, once you reload the page.
 
 ## What can change
 Files in `path`, and the stage prompts in your process files' folders. Never `config.yaml`, a process file, or AOP's database, logs or extension data.

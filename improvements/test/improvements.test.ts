@@ -7,7 +7,7 @@ import type { Aop, AopNode } from "../server/aop.js";
 import { createImprovements } from "../server/improvements.js";
 import { routes } from "../server/routes.js";
 import { createStore } from "../server/store.js";
-import type { Improvement, NodeState, Proposal } from "../shared/improvements.js";
+import { type Improvement, type NodeState, type Proposal, sourceOf } from "../shared/improvements.js";
 
 const AS_AGENT: Record<string, string> = { "x-aop-run-id": "run-1" };
 const AS_HUMAN: Record<string, string> = {};
@@ -234,10 +234,36 @@ describe("capturing", () => {
     ]);
   });
 
+  it("leaves a description that names its source", async () => {
+    await capture("w", "m");
+    expect(sourceOf(created[0]!.body)).toEqual({ project: "Chess", title: "Add clock" });
+    expect(sourceOf("Always run them")).toBeNull();
+  });
+
+  it("takes one with no message", async () => {
+    expect((await call("POST", "/capture", { body: "Always run them\nplease" })).status).toBe(201);
+    expect(created).toEqual([{ project: "imp", title: "Always run them", body: "Always run them\nplease" }]);
+  });
+
   it("is refused on an improvement, and for a message that isn't there", async () => {
     expect((await capture("i", "m")).status).toBe(409);
     expect((await capture("w", "nope")).status).toBe(404);
     expect(created).toEqual([]);
+  });
+});
+
+describe("the Improvements tab", () => {
+  const project = async () => (await call("GET", "/project")).body;
+
+  it("finds the project", async () => {
+    expect(await project()).toEqual({ id: "imp", problem: null });
+  });
+
+  it("says what's missing until improvements are set up", async () => {
+    write(join(home, "improvements.yaml"), "project: Nowhere\n");
+    expect(await project()).toEqual({ id: null, problem: expect.stringContaining('no project "Nowhere"') });
+    rmSync(join(home, "improvements.yaml"));
+    expect(await project()).toEqual({ id: null, problem: expect.stringContaining("doesn't exist yet") });
   });
 });
 

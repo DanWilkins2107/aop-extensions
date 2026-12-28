@@ -9,7 +9,7 @@ import { Refusal } from "./refusal.js";
 const RUN_ID_HEADER = "x-aop-run-id";
 
 const nonBlank = z.string().refine((text) => text.trim() !== "", "can't be blank");
-const captureBody = z.strictObject({ body: nonBlank, source: z.strictObject({ node_id: nonBlank, message_id: nonBlank }) });
+const captureBody = z.strictObject({ body: nonBlank, source: z.strictObject({ node_id: nonBlank, message_id: nonBlank }).optional() });
 const proposeBody = z.strictObject({ path: nonBlank, content: z.string().max(1_000_000, "must be at most 1,000,000 characters") });
 const withdrawBody = z.strictObject({ path: nonBlank });
 const saveBody = z.strictObject({ reviewed: z.array(z.strictObject({ path: nonBlank, revision: nonBlank })).max(10_000) });
@@ -40,6 +40,7 @@ const guarded =
 export function routes(improvements: Improvements): Route[] {
   const route = (method: Route["method"], path: string, handle: (c: Context) => Promise<Response>): Route => ({ method, path, version: 1, handler: guarded(handle) });
   return [
+    route("GET", "/project", async (c) => c.json(await improvements.project())),
     route("POST", "/capture", async (c) => c.json(await improvements.capture(await read(c, captureBody)), 201)),
     route("GET", "/nodes/:node", async (c) => c.json(await improvements.state(nodeOf(c)))),
     route("GET", "/nodes/:node/proposals", async (c) => c.json(await improvements.improvement(nodeOf(c)))),

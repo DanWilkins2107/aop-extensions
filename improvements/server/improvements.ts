@@ -7,11 +7,13 @@ import {
   type CaptureRequest,
   CLOSED_STAGES,
   type Improvement,
+  type ImprovementsProject,
   type NodeState,
   type Proposal,
   type ProposeRequest,
   type SaveRequest,
   type SaveResult,
+  sourceLine,
   WAITING_STAGES,
 } from "../shared/improvements.js";
 import type { Aop, AopNode, AopProject } from "./aop.js";
@@ -51,9 +53,7 @@ const view = (folder: string, proposal: StoredProposal): Proposal => ({
 /** The description of an improvement captured from a message, which keeps the message's text and a link to it. */
 function describeSource(body: string, node: AopNode, project: string, message: { id: string; body: string }): string {
   const quoted = cut(message.body, EXCERPT_LENGTH).split(/\r?\n/).map((line) => `> ${line}`.trimEnd());
-  // Brackets in the title would end the link's text early.
-  const title = node.title.replaceAll(/[[\]]/g, "");
-  return [body, "", `From [${title}](/n/${node.id}#m-${message.id}) in ${project}:`, "", ...quoted].join("\n");
+  return [body, "", sourceLine(node.title, node.id, message.id, project), "", ...quoted].join("\n");
 }
 
 export function createImprovements({ aop, store, home = aopHome() }: { aop: Aop; store: Store; home?: string }) {
@@ -127,8 +127,25 @@ export function createImprovements({ aop, store, home = aopHome() }: { aop: Aop;
     return proposals;
   }
 
+  /** Creates an improvement. An agent starts on it straight away. */
+  async function create(project: AopProject, text: string, body: string): Promise<{ id: string }> {
+    const { id } = await aop.createNode(project.id, { title: cut(firstLine(text), TITLE_LENGTH), body });
+    return { id };
+  }
+
   return {
     improvement,
+
+    /** The improvements project, or what's wrong with the set-up. */
+    async project(): Promise<ImprovementsProject> {
+      const projects = await aop.projects();
+      try {
+        return { id: projectIn(projects, config().project).id, problem: null };
+      } catch (error) {
+        if (error instanceof Refusal) return { id: null, problem: error.message };
+        throw error;
+      }
+    },
 
     /** What a node's page needs. Until improvements are set up, no node is one and nothing can be captured. */
     async state(id: string): Promise<NodeState> {
@@ -146,19 +163,19 @@ export function createImprovements({ aop, store, home = aopHome() }: { aop: Aop;
       return { can_capture: false, improvement: await improvement(id) };
     },
 
-    /** Creates an improvement from a message. An agent starts on it straight away. */
+    /** Creates an improvement from a message, or from its text alone. */
     async capture({ body, source }: CaptureRequest): Promise<{ id: string }> {
       const text = body.trim();
       if (text === "") throw new Refusal(400, "bad_request", "An improvement needs some text");
       const { project: named } = config();
+      if (source === undefined) return create(projectIn(await aop.projects(), named), text, text);
       const [node, projects, messages] = await Promise.all([nodeOf(source.node_id), aop.projects(), aop.messages(source.node_id)]);
       const project = projectIn(projects, named);
       if (node.project_id === project.id) throw refused("Improvements come from messages on other projects' nodes, not on other improvements");
       const message = messages.find((one) => one.id === source.message_id);
       if (message === undefined) throw new Refusal(404, "not_found", `No message ${source.message_id}`);
       const from = projects.find((one) => one.id === node.project_id)?.name ?? "a deleted project";
-      const { id } = await aop.createNode(project.id, { title: cut(firstLine(text), TITLE_LENGTH), body: describeSource(text, node, from, message) });
-      return { id };
+      return create(project, text, describeSource(text, node, from, message));
     },
 
     /** Stores what a file should become. Never touches the file itself. */

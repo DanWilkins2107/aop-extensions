@@ -1,13 +1,18 @@
-// On an improvement's page: its proposals as diffs under the description, and Save locally beside its
-// outcomes. On every other node's page: a + on each message, to make an improvement from it.
+// The Improvements tab, which stands in for the improvements project: its row is left off the Projects
+// tab, and its graph leads to the tab. On an improvement's page: its proposals as diffs under the
+// description, and Save locally beside its outcomes. On every other node's page: a + on each message,
+// to make an improvement from it.
 
+import type { ExtensionPageProps } from "@aop/web";
 import { type ComponentType, useCallback, useEffect, useState } from "react";
+import { Link, Navigate, NavLink, useParams } from "react-router-dom";
 import { diffLines, diffStats, withContext } from "../shared/diff.js";
 import {
   BASE,
   type CaptureRequest,
   CLOSED_STAGES,
   type Improvement,
+  type ImprovementsProject,
   type NodeState,
   nodePath,
   type Proposal,
@@ -15,6 +20,7 @@ import {
   proposalsPath,
   RAISE_PR_STAGE,
   type SaveRequest,
+  sourceOf,
   WAITING_STAGES,
 } from "../shared/improvements.js";
 
@@ -42,6 +48,7 @@ const STYLES = `
 .imp-path { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 .imp-stats { display: flex; align-items: baseline; gap: 12px; font-size: 12.5px; white-space: nowrap; }
 .imp-message { position: relative; }
+.imp-row { border-left: 3px solid transparent; padding-left: 10px; }
 .imp-plus { position: absolute; top: 8px; right: 10px; padding: 0 4px; font-size: 15px; line-height: 1; }
 `;
 
@@ -296,7 +303,7 @@ function canCapture(node: string): Promise<boolean> {
 }
 
 /** A text box for a new improvement, then a choice between going to it and closing, which leaves you where you were. */
-function Capture({ source, onClose }: { source: CaptureRequest["source"]; onClose: () => void }) {
+function Capture({ source, onClose, onCreated }: { source?: CaptureRequest["source"]; onClose: () => void; onCreated?: () => Promise<void> }) {
   const [text, setText] = useState("");
   const [created, setCreated] = useState<string | null>(null);
   const { busy, error, run } = useAction();
@@ -317,7 +324,12 @@ function Capture({ source, onClose }: { source: CaptureRequest["source"]; onClos
     );
   }
 
-  const confirm = () => run(async () => setCreated((await send<{ id: string }>("POST", `${BASE}/capture`, { body: text, source } satisfies CaptureRequest)).id));
+  const confirm = () =>
+    run(async () => {
+      const body: CaptureRequest = { body: text, source };
+      setCreated((await send<{ id: string }>("POST", `${BASE}/capture`, body)).id);
+      await onCreated?.();
+    });
   const blank = text.trim() === "";
   return (
     <form
@@ -382,8 +394,215 @@ function MessageWithCapture({ Original, ...props }: Wrapped<MessageProps>) {
   );
 }
 
+/** The improvements project, asked for once per page load, as every project's row needs it. */
+let asked: Promise<ImprovementsProject> | null = null;
+
+function askProject(): Promise<ImprovementsProject> {
+  if (asked === null) {
+    asked = send<ImprovementsProject>("GET", `${BASE}/project`);
+    // So that the next visit asks again.
+    asked.catch(() => (asked = null));
+  }
+  return asked;
+}
+
+/** Whether `id` is the improvements project: undefined until that's known. If it can't be, no project is. */
+function useIsImprovements(id: string): boolean | undefined {
+  const [project, setProject] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    askProject().then(
+      (answer) => setProject(answer.id),
+      () => setProject(null),
+    );
+  }, []);
+  return project === undefined ? undefined : project === id;
+}
+
+type RowProps = { project: { id: string } };
+
+function RowUnlessImprovements({ Original, ...props }: Wrapped<RowProps>) {
+  return useIsImprovements(props.project.id) === false ? <Original {...props} /> : null;
+}
+
+/** An improvement's page links to its project, so that link leads to the tab. */
+function GraphUnlessImprovements({ Original }: Wrapped<object>) {
+  const improvements = useIsImprovements(useParams()["projectId"] ?? "");
+  if (improvements === undefined) return null;
+  return improvements ? <Navigate to={BASE} replace /> : <Original />;
+}
+
+function TabsWithImprovements({ Original }: Wrapped<object>) {
+  return (
+    <>
+      <Original />
+      <NavLink to={BASE} className={({ isActive }) => `home-tab${isActive ? " home-tab-active" : ""}`}>
+        Improvements
+      </NavLink>
+    </>
+  );
+}
+
+interface ListedNode extends Node {
+  title: string;
+  body: string;
+  created_at: string;
+  invalidated_by_parent: boolean;
+}
+
+interface Listed extends ImprovementsProject {
+  /** Newest first. */
+  nodes: ListedNode[];
+  colors: Map<string, string | null | undefined>;
+}
+
+async function loadList(): Promise<Listed> {
+  const project = await send<ImprovementsProject>("GET", `${BASE}/project`);
+  if (project.id === null) return { ...project, nodes: [], colors: new Map() };
+  const id = encodeURIComponent(project.id);
+  const [nodes, { stages }] = await Promise.all([
+    send<ListedNode[]>("GET", `/projects/${id}/nodes`),
+    send<{ stages: { name: string; color?: string | null }[] }>("GET", `/stages?project=${id}`),
+  ]);
+  return {
+    ...project,
+    nodes: nodes.toSorted((a, b) => b.created_at.localeCompare(a.created_at)),
+    colors: new Map(stages.map(({ name, color }) => [name, color])),
+  };
+}
+
+const POLL_MS = 5_000;
+
+function useList() {
+  const [list, setList] = useState<Listed | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(async () => {
+    try {
+      setList(await loadList());
+      setError(null);
+    } catch (failure) {
+      setError(messageOf(failure));
+    }
+  }, []);
+  useEffect(() => {
+    void reload();
+    const timer = setInterval(() => void reload(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [reload]);
+  return { list, error, reload };
+}
+
+const HIDE_KEY = "aop:hideFinishedImprovements";
+
+/** Whether to hide finished improvements, remembered in this browser where it allows that. */
+function useHideFinished() {
+  const [hide, setHide] = useState(() => {
+    try {
+      return localStorage.getItem(HIDE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const change = (next: boolean) => {
+    setHide(next);
+    try {
+      localStorage.setItem(HIDE_KEY, next ? "1" : "0");
+    } catch {
+      // The toggle still works until the page reloads.
+    }
+  };
+  return [hide, change] as const;
+}
+
+const isFinished = (node: ListedNode) => CLOSED_STAGES.includes(node.stage) || node.invalidated_by_parent;
+
+function stageText(node: ListedNode): string {
+  const words = node.stage.replaceAll("_", " ").replace(/\bpr\b/, "PR");
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${node.stage_exists ? "" : ": stage gone"}`;
+}
+
+function sourceText(node: ListedNode): string {
+  const source = sourceOf(node.body);
+  return source === null ? "" : ` · From ${source.project} › ${source.title}`;
+}
+
+/** Colour only where a human needs to act. */
+function Row({ node, color }: { node: ListedNode; color: string | null | undefined }) {
+  return (
+    <li className="project-row imp-row" style={node.turn === "human" || !node.stage_exists ? { borderLeftColor: color ?? "#eba23f" } : undefined}>
+      <Link to={`/n/${node.id}`} className="project-card">
+        <span className="project-name">{node.title}</span>
+        <span className="project-path">
+          {stageText(node)}
+          {sourceText(node)}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+function Empty({ title, children }: { title: string; children: string }) {
+  return (
+    <div className="empty">
+      <strong>{title}</strong>
+      <p className="muted">{children}</p>
+    </div>
+  );
+}
+
+function ImprovementsPage({ HomeTabs }: ExtensionPageProps) {
+  const { list, error, reload } = useList();
+  const [adding, setAdding] = useState(false);
+  const [hide, setHide] = useHideFinished();
+  const id = list?.id ?? null;
+  const nodes = list?.nodes ?? [];
+  const shown = nodes.filter((node) => !hide || !isFinished(node));
+  const tools = (
+    <div className="home-tools">
+      <label className="graph-filter">
+        <input type="checkbox" checked={hide} onChange={(e) => setHide(e.target.checked)} />
+        Hide done and invalidated
+      </label>
+      <button type="button" onClick={() => setAdding(true)} disabled={adding}>
+        New improvement
+      </button>
+    </div>
+  );
+  return (
+    <div className="page page-narrow">
+      <style>{STYLES}</style>
+      <HomeTabs action={id === null ? null : tools} />
+      <ActionError error={error} />
+      {list?.problem ? <p className="settings-note">{list.problem}</p> : null}
+      {adding ? <Capture onClose={() => setAdding(false)} onCreated={reload} /> : null}
+      {id !== null && nodes.length === 0 && !adding ? (
+        <Empty title="No improvements yet">Add one from the + beside any message, or with New improvement.</Empty>
+      ) : null}
+      {nodes.length > 0 && shown.length === 0 && !adding ? (
+        <Empty title="Every improvement here is hidden">{`They're all done or invalidated. Turn off "Hide done and invalidated" to see them.`}</Empty>
+      ) : null}
+      <ul className="project-list">
+        {shown.map((node) => (
+          <Row key={node.id} node={node} color={list?.colors.get(node.stage)} />
+        ))}
+      </ul>
+      {id === null ? null : (
+        <p>
+          <Link to={`/p/${id}/settings`} className="quiet-link">
+            Project settings
+          </Link>
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default [
   { id: "aop.node.Description", version: 1, component: DescriptionWithProposals },
   { id: "aop.node.MovingOn", version: 1, component: MovingOnWithSave },
   { id: "aop.node.Message", version: 1, component: MessageWithCapture },
+  { id: "aop.common.ExtraHomeTabs", version: 1, component: TabsWithImprovements },
+  { id: "aop.projects.ProjectRow", version: 1, component: RowUnlessImprovements },
+  { id: "aop.page.Graph", version: 1, component: GraphUnlessImprovements },
 ];
+
+export const pages = [{ path: "/", component: ImprovementsPage }];
