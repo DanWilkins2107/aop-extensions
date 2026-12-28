@@ -1,36 +1,35 @@
-// Decides what a run's agent starts with: its node's variant, or nothing different.
+// Decides what a run's agent starts with: its node's side of every experiment, or nothing different.
 
-import type { Side, Variant } from "../shared/experiments.js";
+import type { Definition, Side, Variant } from "../shared/experiments.js";
 import type { Aop } from "./aop.js";
-import type { Store, StoredExperiment } from "./store.js";
+import type { Store } from "./store.js";
 
 export interface Assignment extends Variant {
-  experiment: string;
-  side: Side;
+  /** The node's side in each experiment, by the experiment's name. */
+  sides: Record<string, Side>;
 }
 
-/** A node joins at its first run, so none has work on it from before it had a side. */
-async function canJoin(aop: Aop, experiment: StoredExperiment, nodeId: string): Promise<boolean> {
-  const [node, runs] = await Promise.all([aop.node(nodeId), aop.runs(nodeId)]);
-  return (
-    node !== null &&
-    node.project_id === experiment.project.id &&
-    node.type === experiment.type &&
-    node.created_at >= experiment.started_at &&
-    // Its first stage may start several runs at once.
-    (runs ?? []).every((run) => run.ended_at === null)
-  );
+/** A node joins at its first run, so none has work on it from before it had a side. Its first stage may start several runs at once. */
+async function canJoin(aop: Aop, node: string): Promise<boolean> {
+  const runs = await aop.runs(node);
+  return runs !== null && runs.every((run) => run.ended_at === null);
 }
 
 /** Null for a run that isn't in an experiment, which starts as usual. */
-export async function assign(store: Store, aop: Aop, run: string): Promise<Assignment | null> {
-  const nodeId = aop.nodeOfRun(run);
-  if (nodeId === null) return null;
-  if (store.sideOf(nodeId) === null) {
-    const experiment = store.open();
-    if (experiment === undefined || !(await canJoin(aop, experiment, nodeId))) return null;
-    store.join(experiment.id, nodeId);
+export async function assign(store: Store, definitions: readonly Definition[], aop: Aop, run: string, now: number): Promise<Assignment | null> {
+  const node = aop.nodeOfRun(run);
+  if (node === null) return null;
+  const names = new Set(store.of(node).map(({ name }) => name));
+  const unjoined = definitions.filter(({ name }) => !names.has(name));
+  if (unjoined.length > 0 && (await canJoin(aop, node))) store.join(unjoined, node, now);
+
+  const assignment: Assignment = { sides: {}, env: {}, args: [] };
+  for (const { name, variants, sides } of store.of(node)) {
+    const side = sides[node];
+    if (side === undefined) continue;
+    assignment.sides[name] = side;
+    Object.assign(assignment.env, variants[side].env);
+    assignment.args.push(...variants[side].args);
   }
-  const found = store.sideOf(nodeId);
-  return found && { experiment: found.experiment.name, side: found.side, ...found.experiment.variants[found.side] };
+  return Object.keys(assignment.sides).length === 0 ? null : assignment;
 }

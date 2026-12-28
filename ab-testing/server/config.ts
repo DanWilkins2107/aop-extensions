@@ -1,5 +1,5 @@
-// The experiments that can be started: `ab-testing.yaml` in AOP_HOME. Only a human edits it. The API
-// starts one by name, so nothing that reaches the API can choose what agents are launched with.
+// The experiments that are running: those in `ab-testing.yaml` in AOP_HOME. Only a human edits it, and no
+// route changes it, so nothing that reaches the API can choose what agents are launched with.
 
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -7,6 +7,8 @@ import { join, resolve } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 import type { Definition } from "../shared/experiments.js";
+
+export const DEFAULT_SENT_BACK: readonly string[] = ["further_changes"];
 
 /** AOP's state directory, as AOP itself finds it. */
 export function aopHome(env: NodeJS.ProcessEnv = process.env): string {
@@ -33,7 +35,7 @@ const schema = z.record(
   z
     .strictObject({
       description: z.string().trim().min(1).max(500).optional(),
-      sent_back: z.array(z.string().min(1)).default(["further_changes"]),
+      sent_back: z.array(z.string().min(1)).default([...DEFAULT_SENT_BACK]),
       a: variant,
       b: variant,
     })

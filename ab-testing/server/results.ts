@@ -1,19 +1,20 @@
-// Compares an experiment's two sides, from what AOP recorded about their nodes.
+// Compares each experiment's two sides, from what AOP recorded about their nodes.
 
-import type { Results, Side, SideResults, Spread } from "../shared/experiments.js";
-import type { Aop, AopEvent, AopRun } from "./aop.js";
-import type { StoredExperiment } from "./store.js";
+import type { Definition, NodeResults, Results, Side, SideResults, Spread } from "../shared/experiments.js";
+import type { Aop, AopEvent, AopNode, AopRun } from "./aop.js";
+import { DEFAULT_SENT_BACK } from "./config.js";
+import { isSame, type StoredExperiment } from "./store.js";
 
 const DROPPED: readonly string[] = ["broken_down", "invalidated"];
 const FAILED: readonly string[] = ["failed", "timed_out"];
+const READ_AT_ONCE = 20;
 
-interface NodeResults {
+/** What AOP recorded about a node, whichever experiments it's in. */
+interface Recorded {
   /** Null once the node is deleted. */
-  stage: string | null;
-  output_tokens: number;
-  agent_ms: number;
-  failed_runs: number;
-  sent_back: number;
+  node: AopNode | null;
+  runs: AopRun[];
+  events: AopEvent[];
 }
 
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
@@ -34,16 +35,18 @@ function isSentBack({ actor, kind, data }: AopEvent, outcomes: readonly string[]
   return typeof outcome === "string" && outcomes.includes(outcome);
 }
 
-async function resultsOf(aop: Aop, id: string, outcomes: readonly string[]): Promise<NodeResults> {
-  const [node, foundRuns, events] = await Promise.all([aop.node(id), aop.runs(id), aop.events(id)]);
-  const runs = foundRuns ?? [];
-  return {
-    stage: node?.stage ?? null,
-    output_tokens: sum(runs.map((run) => run.output_tokens ?? 0)),
-    agent_ms: sum(runs.map(lengthOf)),
-    failed_runs: runs.filter((run) => FAILED.includes(run.ending)).length,
-    sent_back: (events ?? []).filter((event) => isSentBack(event, outcomes)).length,
-  };
+/** Reads a few nodes at a time, as an experiment that's always running can have thousands. */
+async function readNodes(aop: Aop, ids: readonly string[]): Promise<Map<string, Recorded>> {
+  const found = new Map<string, Recorded>();
+  for (let start = 0; start < ids.length; start += READ_AT_ONCE) {
+    await Promise.all(
+      ids.slice(start, start + READ_AT_ONCE).map(async (id) => {
+        const [node, runs, events] = await Promise.all([aop.node(id), aop.runs(id), aop.events(id)]);
+        found.set(id, { node, runs: runs ?? [], events: events ?? [] });
+      }),
+    );
+  }
+  return found;
 }
 
 function summarise(nodes: readonly NodeResults[]): SideResults {
@@ -59,11 +62,31 @@ function summarise(nodes: readonly NodeResults[]): SideResults {
   };
 }
 
-export async function readResults(aop: Aop, experiment: StoredExperiment): Promise<Results> {
-  const side = async (wanted: Side): Promise<SideResults> => {
-    const ids = Object.entries(experiment.sides).flatMap(([id, one]) => (one === wanted ? [id] : []));
-    return summarise(await Promise.all(ids.map((id) => resultsOf(aop, id, experiment.sent_back))));
-  };
-  const [a, b] = await Promise.all([side("a"), side("b")]);
-  return { a, b };
+/** Every experiment that nodes have joined, running or not, oldest first. */
+export async function readResults(aop: Aop, experiments: readonly StoredExperiment[], definitions: readonly Definition[]): Promise<Results[]> {
+  const ids = [...new Set(experiments.flatMap(({ sides }) => Object.keys(sides)))];
+  const [recorded, projects] = await Promise.all([readNodes(aop, ids), aop.projects()]);
+  const projectNames = new Map(projects.map(({ id, name }) => [id, name]));
+
+  return experiments.map((experiment) => {
+    const { name, variants, started_at, sides } = experiment;
+    const outcomes = definitions.find((one) => one.name === name)?.sent_back ?? DEFAULT_SENT_BACK;
+    const nodes = Object.entries(sides).map(([id, side]): NodeResults => {
+      const { node, runs, events } = recorded.get(id) ?? { node: null, runs: [], events: [] };
+      return {
+        id,
+        side,
+        project: node && (projectNames.get(node.project_id) ?? node.project_id),
+        type: node?.type ?? null,
+        stage: node?.stage ?? null,
+        output_tokens: sum(runs.map((run) => run.output_tokens ?? 0)),
+        agent_ms: sum(runs.map(lengthOf)),
+        failed_runs: runs.filter((run) => FAILED.includes(run.ending)).length,
+        sent_back: events.filter((event) => isSentBack(event, outcomes)).length,
+      };
+    });
+    const on = (wanted: Side) => summarise(nodes.filter(({ side }) => side === wanted));
+    const running = definitions.some((one) => isSame(experiment, one));
+    return { name, running, variants, started_at, sides: { a: on("a"), b: on("b") }, nodes };
+  });
 }

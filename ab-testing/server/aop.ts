@@ -6,7 +6,6 @@ import { aopHome } from "./config.js";
 
 /** The parts of AOP's node the extension reads. */
 export interface AopNode {
-  created_at: string;
   project_id: string;
   type: string;
   stage: string;

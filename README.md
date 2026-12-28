@@ -2,7 +2,7 @@
 
 AOP extensions, one per folder. Each folder's name is the extension's name.
 
-- [ab-testing](ab-testing/): split new nodes between two ways of starting Claude, such as with and without Code Mode, and compare them.
+- [ab-testing](ab-testing/): always be testing two ways of starting Claude on new nodes, such as with and without Code Mode.
 - [claude-usage](claude-usage/): your 5-hour limit and what agents cost today, in the top bar.
 - [improvements](improvements/): have agents draft changes to your skills and stage prompts, and review them as diffs.
 - [pr-evidence](pr-evidence/): review agents' screenshots, recordings and prototypes on a node's page.

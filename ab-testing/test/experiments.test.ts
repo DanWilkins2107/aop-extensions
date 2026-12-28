@@ -7,10 +7,11 @@ import { type Aop, type AopEvent, type AopNode, type AopRun, nodeOfRun } from ".
 import { readConfig } from "../server/config.js";
 import { routes } from "../server/routes.js";
 import { createStore } from "../server/store.js";
-import type { State } from "../shared/experiments.js";
+import type { Results, State } from "../shared/experiments.js";
 
 const NOW = Date.parse("2026-12-27T12:00:00Z");
 const LATER = "2026-12-27T13:00:00.000Z";
+const CONFIG = "code-mode:\n  b: { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: 1 } }\n";
 const CODE_MODE = { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: "1" };
 
 let home: string;
@@ -29,7 +30,7 @@ const aop: Aop = {
 };
 
 const add = (id: string, change: Partial<AopNode> = {}) =>
-  nodes.set(id, { created_at: LATER, project_id: "p", type: "vibe", stage: "implement", ...change });
+  nodes.set(id, { project_id: "p", type: "vibe", stage: "implement", ...change });
 const run = (minutes: number, output_tokens: number | null, ending = "exited"): AopRun => ({
   started_at: LATER,
   ended_at: new Date(Date.parse(LATER) + minutes * 60_000).toISOString(),
@@ -39,9 +40,8 @@ const run = (minutes: number, output_tokens: number | null, ending = "exited"): 
 
 const writeConfig = (yaml: string) => writeFileSync(join(home, "ab-testing.yaml"), yaml);
 
-const post = (path: string, body: unknown = {}) =>
+const post = (path: string, body: unknown) =>
   app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-const start = (change: object = {}) => post("/experiments", { name: "code-mode", project_id: "p", type: "vibe", limit: 4, ...change });
 const assigned = async (id: string) => (await post("/assign", { run_id: id })).json();
 const state = async () => (await (await app.request("/state")).json()) as State;
 
@@ -50,7 +50,7 @@ beforeEach(() => {
   nodes = new Map();
   runs = {};
   events = {};
-  writeConfig("code-mode:\n  b: { env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: 1 } }\n");
+  writeConfig(CONFIG);
   app = new Hono();
   // Always picks A first in each pair.
   const store = createStore(join(home, "data"), () => 0);
@@ -100,65 +100,64 @@ describe("nodeOfRun", () => {
 });
 
 describe("joining", () => {
-  it("splits new nodes evenly up to the limit, and keeps each on its side", async () => {
-    expect((await start()).status).toBe(201);
-    for (const id of ["n1", "n2", "n3", "n4", "n5"]) add(id);
-    expect(await assigned("n1")).toEqual({ experiment: "code-mode", side: "a", env: {}, args: [] });
-    expect(await assigned("n2")).toEqual({ experiment: "code-mode", side: "b", env: CODE_MODE, args: [] });
-    expect(await assigned("n3")).toMatchObject({ side: "a" });
-    expect(await assigned("n4")).toMatchObject({ side: "b" });
-    expect(await assigned("n5")).toBeNull();
+  it("splits every new node evenly, without being started, and keeps each on its side", async () => {
+    expect((await state()).experiments).toMatchObject([{ name: "code-mode", started_at: null, joined: { a: 0, b: 0 } }]);
+    for (const id of ["n1", "n2", "n4"]) add(id);
+    add("n3", { type: "dev", project_id: "q" });
+    expect(await assigned("n1")).toEqual({ sides: { "code-mode": "a" }, env: {}, args: [] });
+    expect(await assigned("n2")).toEqual({ sides: { "code-mode": "b" }, env: CODE_MODE, args: [] });
+    expect(await assigned("n3")).toMatchObject({ sides: { "code-mode": "a" } });
+    expect(await assigned("n4")).toMatchObject({ sides: { "code-mode": "b" } });
 
-    // Later runs and types change nothing, nor does editing the config or starting another experiment.
     runs["n2"] = [run(1, 1)];
-    add("n2", { type: "dev" });
-    writeConfig("code-mode: { b: { args: [--verbose] } }");
-    expect((await start()).status).toBe(201);
-    expect(await assigned("n2")).toMatchObject({ side: "b", env: CODE_MODE, args: [] });
+    expect(await assigned("n2")).toMatchObject({ env: CODE_MODE });
+    expect((await state()).experiments).toMatchObject([{ started_at: new Date(NOW).toISOString(), joined: { a: 2, b: 2 } }]);
   });
 
-  it("leaves out every other node", async () => {
-    add("early");
-    expect(await assigned("early")).toBeNull();
-    await start();
-    add("old", { created_at: "2026-12-27T11:00:00.000Z" });
-    add("elsewhere", { project_id: "q" });
-    add("dev", { type: "dev" });
+  it("leaves out nodes already worked on, and runs AOP didn't start", async () => {
     add("begun");
     runs["begun"] = [run(1, 1)];
-    for (const id of ["old", "elsewhere", "dev", "begun", "steered"]) expect(await assigned(id)).toBeNull();
-    expect((await state()).experiments[0]?.joined).toBe(0);
+    for (const id of ["begun", "steered"]) expect(await assigned(id)).toBeNull();
+    expect((await state()).experiments[0]?.joined).toEqual({ a: 0, b: 0 });
   });
 
-  it("runs one experiment at a time, until it's stopped", async () => {
-    await start();
+  it("runs every experiment at once, combining a node's sides", async () => {
+    writeConfig(`${CONFIG}model:\n  a: { args: [--model, opus] }\n  b: { args: [--model, sonnet], env: { FAST: 1 } }\n`);
     add("n1");
     add("n2");
-    await assigned("n1");
-    expect((await start()).status).toBe(409);
-
-    const [first] = (await state()).experiments;
-    await post(`/experiments/${first?.id}/stop`);
-    expect(await assigned("n2")).toBeNull();
-    expect(await assigned("n1")).toMatchObject({ side: "a" });
-    expect((await start()).status).toBe(201);
-    expect((await state()).experiments.map((one) => [one.joined, one.stopped_at !== null])).toEqual([
-      [0, false],
-      [1, true],
-    ]);
+    expect(await assigned("n1")).toEqual({ sides: { "code-mode": "a", model: "a" }, env: {}, args: ["--model", "opus"] });
+    expect(await assigned("n2")).toEqual({
+      sides: { "code-mode": "b", model: "b" },
+      env: { ...CODE_MODE, FAST: "1" },
+      args: ["--model", "sonnet"],
+    });
   });
 
-  it.each([{ name: "nope" }, { project_id: "nope" }, { limit: 3 }, { limit: 0 }, { type: "" }])("refuses to start with %o", async (change) => {
-    expect((await start(change)).status).toBe(400);
+  it("starts afresh when the variants change, and carries on when they're put back", async () => {
+    for (const id of ["n1", "n2", "n3", "n4"]) add(id);
+    await assigned("n1");
+    writeConfig("code-mode: { b: { args: [--verbose] } }");
+    expect((await state()).experiments).toMatchObject([{ started_at: null }]);
+    expect(await assigned("n1")).toEqual({ sides: { "code-mode": "a" }, env: {}, args: [] });
+    await assigned("n2");
+    expect(await assigned("n3")).toMatchObject({ args: ["--verbose"] });
+
+    writeConfig("{}");
+    expect(await assigned("n4")).toBeNull();
+    expect(await assigned("n3")).toMatchObject({ args: ["--verbose"] });
     expect((await state()).experiments).toEqual([]);
+
+    writeConfig(`${CONFIG}  description: Reworded\n`);
+    expect(await assigned("n4")).toMatchObject({ env: CODE_MODE });
+    expect((await state()).experiments).toMatchObject([{ joined: { a: 1, b: 1 } }]);
   });
 });
 
 describe("results", () => {
   const moved = (actor: string, outcome: string): AopEvent => ({ actor, kind: "stage_changed", data: { via: "next", outcome } });
+  const results = async () => (await (await app.request("/results")).json()) as Results[];
 
-  it("compares the sides", async () => {
-    await start({ limit: 6 });
+  it("compares the sides, and lists each node", async () => {
     for (const id of ["a1", "b1", "a2", "b2", "a3", "b3"]) {
       add(id);
       await assigned(id);
@@ -172,8 +171,9 @@ describe("results", () => {
     add("b1", { stage: "invalidated" });
     nodes.delete("b2");
 
-    const [experiment] = (await state()).experiments;
-    expect(await (await app.request(`/experiments/${experiment?.id}/results`)).json()).toEqual({
+    const [found] = await results();
+    expect(found).toMatchObject({ name: "code-mode", running: true, variants: { b: { env: CODE_MODE } } });
+    expect(found?.sides).toEqual({
       a: {
         joined: 3,
         finished: 2,
@@ -185,6 +185,25 @@ describe("results", () => {
       },
       b: { joined: 3, finished: 0, dropped: 2, output_tokens: null, agent_ms: null, failed_runs: 0, sent_back: 0 },
     });
-    expect((await app.request("/experiments/nope/results")).status).toBe(404);
+    expect(found?.nodes).toHaveLength(6);
+    expect(found?.nodes[0]).toEqual({
+      id: "a1",
+      side: "a",
+      project: "Chess",
+      type: "vibe",
+      stage: "done",
+      output_tokens: 100,
+      agent_ms: 6 * 60_000,
+      failed_runs: 1,
+      sent_back: 0,
+    });
+    expect(found?.nodes[3]).toMatchObject({ id: "b2", project: null, type: null, stage: null });
+  });
+
+  it("keeps those of an experiment that's out of the config", async () => {
+    add("n1");
+    await assigned("n1");
+    writeConfig("{}");
+    expect(await results()).toMatchObject([{ name: "code-mode", running: false, sides: { a: { joined: 1 } } }]);
   });
 });
