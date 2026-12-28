@@ -12,7 +12,7 @@ export interface Variant {
   args: string[];
 }
 
-/** An experiment in `ab-testing.yaml`, which can be started any number of times. */
+/** An experiment in `ab-testing.yaml`, which runs for as long as it's there. */
 export interface Definition {
   name: string;
   description: string | null;
@@ -21,38 +21,18 @@ export interface Definition {
   variants: Record<Side, Variant>;
 }
 
-/** An experiment that was started, with its definition as it was then. */
 export interface Experiment extends Definition {
-  id: string;
-  project: { id: string; name: string };
-  /** The type a node must have when its first agent starts. */
-  type: string;
-  /** How many nodes join, half on each side. */
-  limit: number;
-  started_at: string;
-  /** Null if it wasn't stopped early. */
-  stopped_at: string | null;
-  joined: number;
+  /** When its first node joined, or null before then. */
+  started_at: string | null;
+  joined: Record<Side, number>;
 }
-
-/** Whether new nodes can still join. */
-export const isOpen = ({ stopped_at, joined, limit }: Pick<Experiment, "stopped_at" | "joined" | "limit">): boolean =>
-  stopped_at === null && joined < limit;
 
 export interface State {
   config_path: string;
   /** Why the config can't be read, or null. */
   problem: string | null;
-  definitions: Definition[];
-  /** Newest first. */
+  /** Those running now, in the config's order. */
   experiments: Experiment[];
-}
-
-export interface StartRequest {
-  name: string;
-  project_id: string;
-  type: string;
-  limit: number;
 }
 
 export interface Spread {
@@ -76,4 +56,25 @@ export interface SideResults {
   sent_back: number;
 }
 
-export type Results = Record<Side, SideResults>;
+export interface NodeResults {
+  id: string;
+  side: Side;
+  /** Null once the node is deleted, as are `type` and `stage`. */
+  project: string | null;
+  type: string | null;
+  stage: string | null;
+  output_tokens: number;
+  agent_ms: number;
+  failed_runs: number;
+  sent_back: number;
+}
+
+export interface Results {
+  name: string;
+  /** False once it's out of the config, or its variants there have changed. */
+  running: boolean;
+  variants: Record<Side, Variant>;
+  started_at: string;
+  sides: Record<Side, SideResults>;
+  nodes: NodeResults[];
+}

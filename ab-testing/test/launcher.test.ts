@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const LAUNCHER = fileURLToPath(new URL("../bin/ab-claude.mjs", import.meta.url));
-const VARIANT = { experiment: "mixed", side: "b", env: { AB_TEST_MODE: "on" }, args: ["--plugin-dir", "a folder"] };
+const VARIANT = { sides: { mixed: "b", model: "a" }, env: { AB_TEST_MODE: "on" }, args: ["--plugin-dir", "a folder"] };
 
 let home: string;
 let agent: string;
@@ -71,7 +71,7 @@ describe("ab-claude", { timeout: 60_000 }, () => {
     const { code, stderr, started } = await launchAgent();
     expect(started).toEqual({ args: ["-p", "--resume", "x", "--plugin-dir", "a folder"], mode: "on", stdin: "the prompt" });
     expect(code).toBe(3);
-    expect(stderr).toBe("[ab-testing] mixed: side B\n");
+    expect(stderr).toBe("[ab-testing] mixed: side B, model: side A\n");
     expect(asked).toEqual(['POST /api/ext/ab-testing/assign {"run_id":"run-1"}']);
   });
 

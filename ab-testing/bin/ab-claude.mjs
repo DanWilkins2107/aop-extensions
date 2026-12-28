@@ -15,6 +15,8 @@ const IS_WINDOWS = process.platform === "win32";
 /** On stderr, which AOP keeps in the run's log. */
 const note = (text) => process.stderr.write(`[ab-testing] ${text}\n`);
 
+const isObject = (value) => typeof value === "object" && value !== null;
+
 /** The run's variant, or null to start as usual. */
 async function variant() {
   const run_id = process.env.AOP_RUN_ID;
@@ -31,9 +33,9 @@ async function variant() {
     if (!response.ok) throw new Error(`AOP answered ${response.status}`);
     const assigned = await response.json();
     if (assigned === null) return null;
-    const { experiment, side, env, args } = assigned;
-    if (typeof env !== "object" || env === null || !Array.isArray(args)) throw new Error("AOP's answer isn't a variant");
-    note(`${experiment}: side ${String(side).toUpperCase()}`);
+    const { sides, env, args } = assigned;
+    if (!isObject(sides) || !isObject(env) || !Array.isArray(args)) throw new Error("AOP's answer isn't a variant");
+    note(Object.entries(sides).map(([experiment, side]) => `${experiment}: side ${String(side).toUpperCase()}`).join(", "));
     return { env, args };
   } catch (error) {
     note(`starting without a variant: ${error instanceof Error ? error.message : error}`);

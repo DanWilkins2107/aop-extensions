@@ -1,18 +1,22 @@
-// The experiments started so far and which side each node is on, in one `experiments.json`, so they
-// outlive a restart of AOP. Only the server process writes here, one synchronous call at a time.
+// The experiments that nodes have joined and which side each node is on, in one `experiments.json`, so
+// they outlive a restart of AOP. Only the server process writes here, one synchronous call at a time.
 
-import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Definition, type Experiment, isOpen, type Side } from "../shared/experiments.js";
+import { isDeepStrictEqual } from "node:util";
+import type { Definition, Side } from "../shared/experiments.js";
 import { aopHome } from "./config.js";
 
-export interface StoredExperiment extends Omit<Experiment, "joined"> {
+export interface StoredExperiment extends Pick<Definition, "name" | "variants"> {
+  /** When its first node joined. */
+  started_at: string;
   /** Each node's side, by node ID, in the order they joined. */
   sides: Record<string, Side>;
 }
 
-export const viewOf = ({ sides, ...experiment }: StoredExperiment): Experiment => ({ ...experiment, joined: Object.keys(sides).length });
+/** Whether `definition` is still this experiment. With other variants it's a new one, as its evidence is about something else. */
+export const isSame = (stored: StoredExperiment, definition: Definition): boolean =>
+  stored.name === definition.name && isDeepStrictEqual(stored.variants, definition.variants);
 
 export function createStore(root: string = join(aopHome(), "ext-data", "ab-testing"), random: () => number = Math.random) {
   const file = join(root, "experiments.json");
@@ -24,10 +28,8 @@ export function createStore(root: string = join(aopHome(), "ext-data", "ab-testi
     writeFileSync(`${file}.tmp`, `${JSON.stringify(experiments, null, 2)}\n`);
     renameSync(`${file}.tmp`, file);
   };
-  /** The one new nodes can join, if any. */
-  const open = (): StoredExperiment | undefined => all().find((experiment) => isOpen(viewOf(experiment)));
 
-  /** Random within each pair of nodes, so the sides stay level however early it stops. */
+  /** Random within each pair of nodes, so the sides stay level. */
   function nextSide(taken: readonly Side[]): Side {
     if (taken.length % 2 === 1) return taken.at(-1) === "a" ? "b" : "a";
     return random() < 0.5 ? "a" : "b";
@@ -35,33 +37,22 @@ export function createStore(root: string = join(aopHome(), "ext-data", "ab-testi
 
   return {
     all,
-    open,
-    /** The experiment `node` is in, and its side. It keeps both for good, even once the experiment has stopped. */
-    sideOf(node: string): { experiment: StoredExperiment; side: Side } | null {
-      for (const experiment of all()) {
-        const side = experiment.sides[node];
-        if (side !== undefined) return { experiment, side };
+    /** The experiments `node` is in. It keeps its sides for good, even once one is out of the config. */
+    of: (node: string): StoredExperiment[] => all().filter(({ sides }) => sides[node] !== undefined),
+    /** Puts `node` on a side of each experiment it isn't in yet, chosen separately for each. */
+    join(definitions: readonly Definition[], node: string, now: number): void {
+      const experiments = all();
+      for (const definition of definitions) {
+        if (experiments.some(({ name, sides }) => name === definition.name && sides[node] !== undefined)) continue;
+        let experiment = experiments.find((one) => isSame(one, definition));
+        if (experiment === undefined) {
+          const { name, variants } = definition;
+          experiment = { name, variants, started_at: new Date(now).toISOString(), sides: {} };
+          experiments.push(experiment);
+        }
+        experiment.sides[node] = nextSide(Object.values(experiment.sides));
       }
-      return null;
-    },
-    /** False if one is still open. */
-    start(definition: Definition, choice: Pick<Experiment, "project" | "type" | "limit">, now: number): boolean {
-      if (open() !== undefined) return false;
-      const started_at = new Date(now).toISOString();
-      save([...all(), { ...definition, ...choice, id: randomUUID(), started_at, stopped_at: null, sides: {} }]);
-      return true;
-    },
-    /** Stops new nodes joining. */
-    stop(id: string, now: number): void {
-      const stopped_at = new Date(now).toISOString();
-      save(all().map((one) => (one.id === id && isOpen(viewOf(one)) ? { ...one, stopped_at } : one)));
-    },
-    /** Puts `node` on a side of the experiment `id`, unless that has closed meanwhile. */
-    join(id: string, node: string): void {
-      const experiment = open();
-      if (experiment?.id !== id || experiment.sides[node] !== undefined) return;
-      const side = nextSide(Object.values(experiment.sides));
-      save(all().map((one) => (one.id === id ? { ...one, sides: { ...one.sides, [node]: side } } : one)));
+      save(experiments);
     },
   };
 }
