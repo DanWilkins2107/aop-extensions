@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Aop, ownServer } from "../server/aop.js";
+import { type Aop, httpAop, ownServer } from "../server/aop.js";
 import { createRestarter, type Restarter } from "../server/restarter.js";
 import { routes } from "../server/routes.js";
 import { createStore, type Store } from "../server/store.js";
@@ -148,6 +148,21 @@ describe("restarter", () => {
     await restarterFor({ ...fakeAop(), failed: async () => Promise.reject(new Error("connection refused")) }).tick();
     expect(warnings).toEqual(["couldn't reach AOP: connection refused"]);
     expect(store.get().times).toEqual([THREE]);
+  });
+});
+
+describe("httpAop", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("lists the failed nodes of every project", async () => {
+    const api = new Hono();
+    api.get("/api/projects", (c) => c.json([{ id: "one" }, { id: "two" }]));
+    api.get("/api/projects/one/nodes", (c) => c.json([{ id: "a", stage: "failed" }, { id: "b", stage: "implement" }]));
+    api.get("/api/projects/two/nodes", (c) => c.json([{ id: "c", stage: "done" }, { id: "d", stage: "failed" }]));
+    api.notFound((c) => c.json({ error: { message: "No such route" } }, 404));
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => api.request(url, init));
+
+    expect(await httpAop.failed(ORIGIN)).toEqual(["a", "d"]);
   });
 });
 
