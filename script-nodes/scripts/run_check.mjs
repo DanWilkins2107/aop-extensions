@@ -5,10 +5,10 @@ import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-export const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
+export const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "startup_failure"]);
 
 /** Prints the child `check` returns, if any. Does nothing when a test imports the script, rather than running it. */
-export async function runCheck(scriptUrl, check) {
+export async function runCheckIfLaunchedDirectly(scriptUrl, check) {
   if (process.argv[1] === undefined || scriptUrl !== pathToFileURL(process.argv[1]).href) return;
   try {
     const { project } = JSON.parse(await text(process.stdin));

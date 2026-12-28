@@ -7,7 +7,7 @@ import { runScript } from "../server/run.js";
 // @ts-expect-error A plain script, with no types.
 import { childFor, failuresOnHead } from "../scripts/check_main.mjs";
 // @ts-expect-error A plain script, with no types.
-import { childFor as mutationChildFor, fixMergedSince, newestFailure } from "../scripts/check_mutation.mjs";
+import { childFor as mutationChildFor, fixMergedSince, newestRunIfFailed } from "../scripts/check_mutation.mjs";
 
 let home: string;
 beforeEach(() => {
@@ -94,10 +94,10 @@ describe("check_mutation", () => {
   it("reports the newest finished nightly or manual run, if it failed", () => {
     const failed = mutationRun("failure");
     const ignored = [mutationRun("", "schedule", "in_progress"), mutationRun("success", "pull_request"), mutationRun("cancelled")];
-    expect(newestFailure([...ignored, failed])).toBe(failed);
-    expect(newestFailure([mutationRun("timed_out", "workflow_dispatch")])).not.toBeNull();
-    expect(newestFailure([mutationRun("success"), failed])).toBeNull();
-    expect(newestFailure([])).toBeNull();
+    expect(newestRunIfFailed([...ignored, failed])).toBe(failed);
+    expect(newestRunIfFailed([mutationRun("timed_out", "workflow_dispatch")])).not.toBeNull();
+    expect(newestRunIfFailed([mutationRun("success"), failed])).toBeNull();
+    expect(newestRunIfFailed([])).toBeNull();
   });
 
   it("only counts a fix merged after the run started, by its title", () => {
