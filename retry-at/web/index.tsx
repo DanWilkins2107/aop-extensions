@@ -4,7 +4,7 @@
 import type { ExtensionPageProps } from "@aop/web";
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { restartAfterReset, USAGE_EXTENSION, USAGE_URL, type Usage } from "../shared/rateLimit.js";
+import { LIMITS_EXTENSION, LIMITS_URL, type LimitsState, restartAfterReset } from "../shared/rateLimit.js";
 import { BASE, type RestartRequest, type Restarts } from "../shared/restarts.js";
 
 const TITLE = "Restart failed agents at";
@@ -46,11 +46,11 @@ const formatted = (iso: string) =>
 const row = { display: "flex", alignItems: "center", gap: 8, marginTop: 12 } as const;
 
 /** Why there's no reset time to offer. */
-const CHECKING = "Checking when Claude's rate limit resets…";
-const UNREADABLE = "Couldn't read Claude's rate limit.";
-const NO_RESET = "No upcoming reset known: it comes from the latest Claude run that reported its limits.";
+const CHECKING = "Checking when your rate limits reset…";
+const UNREADABLE = "Couldn't read your rate limits.";
+const NO_RESET = "No upcoming reset known: Claude's limits come from its latest run.";
 
-/** Queues a restart for just after Claude's rate limit resets, as claude-usage last read it. */
+/** Queues a restart for just after a subscription's rate limit resets, as the subscriptions extension last read it. */
 function AfterResetButton({ busy, onPick }: { busy: boolean; onPick: (at: string) => void }) {
   const [at, setAt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(CHECKING);
@@ -58,9 +58,9 @@ function AfterResetButton({ busy, onPick }: { busy: boolean; onPick: (at: string
   useEffect(() => {
     const load = async () => {
       try {
-        const response = await fetch(USAGE_URL);
+        const response = await fetch(LIMITS_URL);
         if (!response.ok) throw new Error(`Request failed (${response.status})`);
-        const next = restartAfterReset((await response.json()) as Usage, Date.now());
+        const next = restartAfterReset((await response.json()) as LimitsState, Date.now());
         setAt(next);
         setProblem(next === null ? NO_RESET : null);
       } catch {
@@ -78,9 +78,7 @@ function AfterResetButton({ busy, onPick }: { busy: boolean; onPick: (at: string
       <button type="button" disabled={busy || at === null} onClick={() => at !== null && onPick(at)}>
         Next rate limit reset{at === null ? "" : ` (${formatted(at)})`}
       </button>
-      <p className="muted">
-        {problem} Claude only: for other agents, add a time or use Now.
-      </p>
+      {problem === null ? null : <p className="muted">{problem}</p>}
     </div>
   );
 }
@@ -139,7 +137,7 @@ function RestartsPage({ hasExtension }: ExtensionPageProps) {
           Now
         </button>
       </form>
-      {hasExtension(USAGE_EXTENSION) ? (
+      {hasExtension(LIMITS_EXTENSION) ? (
         <AfterResetButton busy={busy} onPick={(at) => void act(send("POST", URL_, { at }))} />
       ) : null}
       {error ? (
