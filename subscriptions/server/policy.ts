@@ -1,4 +1,4 @@
-// Chooses the subscription each agent starts on, and pauses the agents of one that reaches its max.
+// Chooses the subscription each agent starts on, and fails the agents of one that reaches its max.
 
 import type { AgentPolicy } from "@aop/server";
 import { type Limits, room, type State, whyFull } from "../shared/subscriptions.js";
@@ -75,6 +75,12 @@ export function createPolicy({ config, store, readCodex, now = Date.now, random 
     return false;
   }
 
+  /** Why a subscription's agents can't carry on, or null if they can. Their sessions are no use on another, so a retry starts again. */
+  function failure({ name, max }: Subscription): { fail: string } | null {
+    const why = whyFull(store.limitsOf(name), max, now());
+    return why === null ? null : { fail: `Subscription "${name}" is full: ${why}. Retry starts a new session, on any subscription with room.` };
+  }
+
   /** One at random, in proportion to the room each has, or null if none has any. */
   function pick(candidates: Subscription[], weights: Settings["weights"]): Subscription | null {
     const rooms = candidates.map((one) => ({ one, room: room(store.limitsOf(one.name), { max: one.max, weights }, now()) })).filter((each) => each.room > 0);
@@ -98,8 +104,10 @@ export function createPolicy({ config, store, readCodex, now = Date.now, random 
       if (subscriptions.filter((one) => !isFresh(one)).length > 0) return null;
       // Sessions are kept per account, so only the same subscription can carry one on.
       const before = resumes === null ? null : store.subscriptionOf(resumes);
-      const same = subscriptions.filter(({ name }) => name === before);
-      const chosen = pick(same.length > 0 ? same : subscriptions, weights);
+      const same = subscriptions.find(({ name }) => name === before);
+      const failed = same === undefined ? null : failure(same);
+      if (failed !== null) return failed;
+      const chosen = same ?? pick(subscriptions, weights);
       if (chosen === null) return null;
       store.addRun(run_id, chosen.name, now());
       logs.set(run_id, { read: followLog(log_path), at: -Infinity });
@@ -111,8 +119,7 @@ export function createPolicy({ config, store, readCodex, now = Date.now, random 
       const subscription = config().settings?.subscriptions.find((one) => one.name === name);
       if (subscription === undefined) return null;
       isFresh(subscription);
-      const why = whyFull(store.limitsOf(subscription.name), subscription.max, now());
-      return why === null ? null : `${why} (subscription "${subscription.name}"). It carries on after the reset`;
+      return failure(subscription);
     },
   };
 

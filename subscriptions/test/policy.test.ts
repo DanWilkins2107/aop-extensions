@@ -48,6 +48,7 @@ const start = (run: string, resumes: string | null = null) => {
   if (started !== null) appendFileSync(logOf(run), `[aop] run ${run}\n`);
   return started;
 };
+const whyStopped = (run: string) => (policy.agents.pause(run) as { fail: string } | null)?.fail;
 const event = (fiveHour: number, weekly: number, resets = NOW + HOUR) =>
   `${JSON.stringify({
     type: "rate_limit_event",
@@ -131,17 +132,21 @@ describe("starting an agent", () => {
   });
 });
 
-describe("pausing an agent", () => {
-  it("pauses only the full subscription's agents, and carries on there after the reset, even across a restart", () => {
+describe("stopping an agent", () => {
+  it("fails only the full subscription's agents, and those waiting to carry on there, even across a restart", () => {
     configure(TWO_CLAUDES);
     measured([50, 50], [20, 20]);
     expect(policy.agents.pause("p1")).toBeNull();
     report("p1", 95, 50);
-    expect(policy.agents.pause("p1")).toContain("95% of its 5-hour limit");
+    const full = { fail: expect.stringContaining('"personal" is full: 95% of its 5-hour limit') };
+    expect(policy.agents.pause("p1")).toEqual(full);
     expect(policy.agents.pause("w1")).toBeNull();
 
     restart();
-    expect(start("p2", "p1")).toBeNull();
+    expect(start("p2", "p1")).toEqual(full);
+    // A retry has no session to carry on.
+    random = 0;
+    expect(nameOf(start("p2")?.env)).toBe("work");
     clock = NOW + HOUR;
     random = 0.99;
     expect(nameOf(start("p2", "p1")?.env)).toBe("personal");
@@ -153,9 +158,9 @@ describe("pausing an agent", () => {
     report("a", 49, 79);
     expect(policy.agents.pause("a")).toBeNull();
     report("a", 49, 80);
-    expect(policy.agents.pause("a")).toContain("80% of its weekly limit");
+    expect(whyStopped("a")).toContain("80% of its weekly limit");
     report("a", 50, 10);
-    expect(policy.agents.pause("a")).toContain("50% of its 5-hour limit");
+    expect(whyStopped("a")).toContain("50% of its 5-hour limit");
   });
 
   it("ignores half-written lines, and limits an agent only quotes", () => {
@@ -166,7 +171,7 @@ describe("pausing an agent", () => {
     write("a", line.slice(0, 40));
     expect(policy.agents.pause("a")).toBeNull();
     write("a", line.slice(40));
-    expect(policy.agents.pause("a")).toContain("97%");
+    expect(whyStopped("a")).toContain("97%");
   });
 });
 
@@ -186,7 +191,7 @@ describe("a Codex subscription", () => {
     clock += 3 * 60_000;
     policy.agents.pause("a");
     await settled();
-    expect(policy.agents.pause("a")).toContain("96% of its weekly limit");
+    expect(whyStopped("a")).toContain("96% of its weekly limit");
   });
 
   it("starts agents anyway when they can't be read, and says so", async () => {
