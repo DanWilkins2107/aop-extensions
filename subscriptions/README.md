@@ -41,7 +41,7 @@ Without the file, agents start as usual. If it's wrong, the last settings that w
 
 ## Where the numbers come from
 - **Claude:** its agents' own output. Your own use while no agent runs only shows once the next one starts, which is then stopped if you're over. With nothing reported yet, a subscription counts as unused.
-- **Codex:** `codex app-server`, every 2 minutes while agents run or wait, so your own use counts. `codex` must be on your PATH. If it can't be read, agents still start, and the tooltip says why.
+- **Codex:** `codex app-server`, every 2 minutes while agents run or wait, or AOP is open in a browser, so your own use counts. `codex` must be on your PATH. If it can't be read, agents still start, and the tooltip says why.
 
 A limit can be passed by a little: Claude reports now and then, and stopping takes a few seconds.
 

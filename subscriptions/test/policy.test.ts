@@ -197,6 +197,21 @@ describe("a Codex subscription", () => {
     expect(policy.state().subscriptions[0]?.problem).toContain("not installed");
   });
 
+  it("shows its limits before any agent has run, reading them again only once they're old", async () => {
+    configure(CODEX);
+    let reads = 0;
+    codex = async () => limits((reads += 1));
+    const used = () => policy.state().subscriptions[0]?.limits?.weekly?.used;
+    expect(used()).toBeUndefined();
+    await settled();
+    expect(used()).toBe(1);
+    clock += 3 * 60_000;
+    used();
+    used();
+    await settled();
+    expect(used()).toBe(2);
+  });
+
   it("needs a command", () => {
     configure("subscriptions:\n  - { name: codex, tool: codex }\n");
     expect(start("a")).toBeNull();

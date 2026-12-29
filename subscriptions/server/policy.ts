@@ -120,6 +120,8 @@ export function createPolicy({ config, store, readCodex, now = Date.now, random 
     agents,
     state() {
       const { path, problem, settings } = config();
+      // Codex's can be read with no agent running, so the page needn't wait for one.
+      settings?.subscriptions.forEach(isFresh);
       const subscriptions = (settings?.subscriptions ?? []).map(({ name, max }) => ({
         name,
         max,
