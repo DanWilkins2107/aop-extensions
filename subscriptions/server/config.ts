@@ -31,6 +31,7 @@ const subscription = z
       )
       .default({}),
     max: maxes,
+    max_agents: z.number().int().min(0).optional(),
   })
   .refine(({ tool, command }) => tool !== "codex" || command !== undefined, "a codex subscription needs a command, such as codex --approve-for-me");
 
@@ -53,6 +54,8 @@ export interface Subscription {
   command: string | null;
   env: Record<string, string>;
   max: PerLimit;
+  /** The most agents to run on it at once, or null for no limit but AOP's own. */
+  max_agents: number | null;
 }
 
 export interface Settings {
@@ -77,9 +80,10 @@ function settingsFrom(text: string): Settings {
   const { max, weights, subscriptions } = parsed.data;
   return {
     weights,
-    subscriptions: subscriptions.map(({ command = null, ...one }) => ({
+    subscriptions: subscriptions.map(({ command = null, max_agents = null, ...one }) => ({
       ...one,
       command,
+      max_agents,
       max: {
         five_hour: one.max.five_hour ?? max.five_hour ?? DEFAULT_MAX,
         weekly: one.max.weekly ?? max.weekly ?? DEFAULT_MAX,

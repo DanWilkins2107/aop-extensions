@@ -93,7 +93,7 @@ export function createPolicy({ config, store, readCodex, now = Date.now, random 
   }
 
   const agents: Required<AgentPolicy> = {
-    start({ run_id, log_path, resumes }) {
+    start({ run_id, log_path, resumes, running }) {
       const { settings } = config();
       // The file is wrong, so there's no telling whose limits an agent would use.
       if (settings === null) return null;
@@ -107,7 +107,11 @@ export function createPolicy({ config, store, readCodex, now = Date.now, random 
       const same = subscriptions.find(({ name }) => name === before);
       const failed = same === undefined ? null : failure(same);
       if (failed !== null) return failed;
-      const chosen = same ?? pick(subscriptions, weights);
+      const using = running.map((run) => store.subscriptionOf(run));
+      const free = (same === undefined ? subscriptions : [same]).filter(
+        ({ name, max_agents }) => max_agents === null || using.filter((used) => used === name).length < max_agents,
+      );
+      const chosen = pick(free, weights);
       if (chosen === null) return null;
       store.addRun(run_id, chosen.name, now());
       logs.set(run_id, { read: followLog(log_path), at: -Infinity });

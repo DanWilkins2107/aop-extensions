@@ -43,8 +43,8 @@ const configure = (yaml: string) => {
 };
 
 const logOf = (run: string) => join(home, `${run}.log`);
-const start = (run: string, resumes: string | null = null) => {
-  const started = policy.agents.start({ run_id: run, node_id: "n", project_id: "p", stage: "implement", log_path: logOf(run), resumes });
+const start = (run: string, resumes: string | null = null, running: string[] = []) => {
+  const started = policy.agents.start({ run_id: run, node_id: "n", project_id: "p", stage: "implement", log_path: logOf(run), resumes, running });
   if (started !== null) appendFileSync(logOf(run), `[aop] run ${run}\n`);
   return started;
 };
@@ -129,6 +129,25 @@ describe("starting an agent", () => {
     configure("subscriptions: [{ name: x, env: { AOP_RUN_ID: y } }]\n");
     expect(start("b")).not.toBeNull();
     expect(policy.state()).toMatchObject({ holding: false, problem: expect.stringContaining("not one of AOP's own") });
+  });
+});
+
+describe("a subscription with max_agents", () => {
+  it("gets no more agents than that at once, leaving the rest to the others", () => {
+    configure("subscriptions:\n  - { name: personal, max_agents: 1 }\n  - { name: work, env: { CLAUDE_CONFIG_DIR: x } }\n");
+    expect(nameOf(start("a")?.env)).toBe("personal");
+    expect(nameOf(start("b", null, ["a"])?.env)).toBe("work");
+    expect(nameOf(start("c", null, ["b"])?.env)).toBe("personal");
+    // Its session is on personal, so it waits for a place there.
+    expect(start("d", "a", ["b", "c"])).toBeNull();
+    expect(nameOf(start("d", "a", ["b"])?.env)).toBe("personal");
+  });
+
+  it("holds new agents when it's the only one", () => {
+    configure("subscriptions:\n  - { name: a, max_agents: 1 }\n");
+    expect(start("a")).not.toBeNull();
+    expect(start("b", null, ["a"])).toBeNull();
+    expect(start("b")).not.toBeNull();
   });
 });
 
