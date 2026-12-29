@@ -1,0 +1,53 @@
+# subscriptions
+
+An AOP extension that shares agents out between several Claude and Codex subscriptions, and stops them before they use up a limit you want for yourself.
+
+- **Choosing:** each time an agent starts, a subscription is picked at random in proportion to its room. With 60% left on one and 40% on another, the first gets about 6 agents in 10.
+- **Room:** the average of what's left before your max on the 5-hour and weekly limits. Either one at its max rules the subscription out.
+- **At the max** (95% unless you change it): its agents stop, and carry on in the same session, on the same subscription, after the reset. New agents use the others, or wait if none has room.
+- **Top bar:** each subscription's 5-hour and weekly use, such as `work 44% / 33%`, or when a full one resets. Hover for the detail.
+
+## Set up
+1. Clone `aop-extensions` and list this folder in `config.yaml`:
+
+   ```yaml
+   extensions:
+     - ~/aop-extensions/subscriptions
+   ```
+
+2. List your subscriptions in `~/.aop/subscriptions.yaml`:
+
+   ```yaml
+   max: { five_hour: 95, weekly: 95 }      # for those without their own
+   weights: { five_hour: 50, weekly: 50 }  # how much each limit counts towards the room
+   subscriptions:
+     - name: personal
+       max: { five_hour: 80, weekly: 90 }
+     - name: work
+       env: { CLAUDE_CONFIG_DIR: ~/.claude-work }
+     - name: codex
+       tool: codex
+       command: codex --approve-for-me
+   ```
+
+   Only `name` is needed. `command` replaces `agent_session_command`, and `env` adds environment variables.
+
+3. Give each extra account its own folder, and set it up once: run `claude` with `CLAUDE_CONFIG_DIR` set to it (or `codex` with `CODEX_HOME`), log in, and add AOP's plugin and MCP server there too. An agent without them can't report back, so its node fails.
+4. Restart `aop serve`. Later edits to `subscriptions.yaml` apply without a restart.
+
+Without the file, agents start as usual. If it's wrong, the last settings that were right still apply, or no agent starts if there are none since AOP started. The top bar says so.
+
+`env` and `command` can change anything about how agents run, including their permissions, so keep the file out of agents' reach, like the rest of `~/.aop`.
+
+## Where the numbers come from
+- **Claude:** its agents' own output. Your own use while no agent runs only shows once the next one starts, which is then stopped if you're over. With nothing reported yet, a subscription counts as unused.
+- **Codex:** `codex app-server`, every 2 minutes while agents run or wait, so your own use counts. `codex` must be on your PATH. If it can't be read, agents still start, and the tooltip says why.
+
+A limit can be passed by a little: Claude reports now and then, and stopping takes a few seconds.
+
+`aop steer` sessions use `agent_session_command`, whatever is in the file.
+
+It adds one route, GET `/api/ext/subscriptions/state`. It keeps which subscription each run used, and the last limits, in `AOP_HOME/ext-data/subscriptions`.
+
+## Develop
+In this folder, `npm install`, then `npm test`. `package.json` and `node_modules` are for the tests only: AOP's build skips both, and the extension's code runs on AOP's own dependencies.
