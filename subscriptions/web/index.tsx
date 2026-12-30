@@ -1,43 +1,35 @@
-// Each subscription in the top bar, beside the agent limit: how much of its limits is used, or when a full one resets.
+// Each subscription in the top bar, beside the agent limit: how much of its limits is used, or when a full
+// one resets. They lead to the subscriptions page.
 
-import { type ComponentType, useEffect, useState } from "react";
+import type { ComponentType } from "react";
+import { Link } from "react-router-dom";
 import { BASE, label, type State, tooltip } from "../shared/subscriptions.js";
+import { send, usePolled } from "./api.js";
+import { SubscriptionsPage } from "./page.js";
 
-const POLL_MS = 30_000;
+const loadState = () => send<State>("GET", "/state");
 
 function Subscriptions() {
-  const [state, setState] = useState<State | null>(null);
-  // Set on every poll, even a failed one, so the resets stay right.
-  const [now, setNow] = useState(Date.now);
-
-  useEffect(() => {
-    const load = async () => {
-      const latest = await fetch(`/api${BASE}/state`).then(
-        (response) => (response.ok ? (response.json() as Promise<State>) : null),
-        () => null,
-      );
-      if (latest) setState(latest);
-      setNow(Date.now());
-    };
-    void load();
-    const timer = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(timer);
-  }, []);
-
-  if (state === null) return null;
-  const { path, problem, holding, subscriptions } = state;
+  const { data, now } = usePolled(loadState);
+  if (data === null) return null;
+  const { path, problem, holding, subscriptions } = data;
   return (
     <>
       {problem !== null && (
-        <span className="agent-limit" title={`${path}\n${problem}`}>
+        <Link to={BASE} className="agent-limit" title={`${path}\n${problem}`}>
           <span className="agent-limit-label">{holding ? "subscriptions.yaml is wrong: no agents start" : "subscriptions.yaml is wrong: using the last settings"}</span>
-        </span>
+        </Link>
       )}
       {subscriptions.map((one) => (
-        <span key={one.name} className="agent-limit" title={tooltip(one, now)}>
+        <Link key={one.name} to={BASE} className="agent-limit" title={tooltip(one, now)}>
           <span className="agent-limit-label">{label(one, now)}</span>
-        </span>
+        </Link>
       ))}
+      {problem === null && subscriptions.length === 0 && (
+        <Link to={BASE} className="quiet-link">
+          Subscriptions
+        </Link>
+      )}
     </>
   );
 }
@@ -53,3 +45,5 @@ function AgentLimitWithSubscriptions({ Original, ...props }: { Original: Compone
 }
 
 export default [{ id: "aop.common.AgentLimit", version: 1, component: AgentLimitWithSubscriptions }];
+
+export const pages = [{ path: "/", component: SubscriptionsPage }];
