@@ -66,14 +66,15 @@ const write = (run: string, text: string) => {
   appendFileSync(logOf(run), text);
 };
 const report = (run: string, fiveHour: number, weekly: number) => write(run, event(fiveHour, weekly));
-const nameOf = (env: Record<string, string> | undefined) => (env?.["CLAUDE_CONFIG_DIR"] ? "work" : "personal");
+const nameOf = (started: ReturnType<typeof start>) =>
+  started !== null && "env" in started && started.env?.["CLAUDE_CONFIG_DIR"] ? "work" : "personal";
 
 /** Has one agent run on each Claude subscription, reporting these limits. */
 function measured(personal: [number, number], work: [number, number]) {
   random = 0;
-  expect(nameOf(start("p1")?.env)).toBe("personal");
+  expect(nameOf(start("p1"))).toBe("personal");
   random = 0.99;
-  expect(nameOf(start("w1")?.env)).toBe("work");
+  expect(nameOf(start("w1"))).toBe("work");
   report("p1", ...personal);
   report("w1", ...work);
 }
@@ -104,7 +105,7 @@ describe("starting an agent", () => {
     measured([40, 40], [50, 70]);
     const picks = Array.from({ length: 100 }, (_, i) => {
       random = i / 100;
-      return nameOf(start(`r${i}`)?.env);
+      return nameOf(start(`r${i}`));
     });
     expect(picks.filter((name) => name === "personal")).toHaveLength(60);
   });
@@ -113,11 +114,11 @@ describe("starting an agent", () => {
     configure(TWO_CLAUDES);
     measured([10, 95], [10, 10]);
     random = 0;
-    expect(nameOf(start("a")?.env)).toBe("work");
+    expect(nameOf(start("a"))).toBe("work");
     report("a", 96, 10);
     expect(start("b")).toBeNull();
     clock = NOW + HOUR;
-    expect(nameOf(start("b")?.env)).toBe("work");
+    expect(nameOf(start("b"))).toBe("work");
   });
 
   it("holds agents while the file has never been right, then uses the last right one", () => {
@@ -135,12 +136,12 @@ describe("starting an agent", () => {
 describe("a subscription with max_agents", () => {
   it("gets no more agents than that at once, leaving the rest to the others", () => {
     configure("subscriptions:\n  - { name: personal, max_agents: 1 }\n  - { name: work, env: { CLAUDE_CONFIG_DIR: x } }\n");
-    expect(nameOf(start("a")?.env)).toBe("personal");
-    expect(nameOf(start("b", null, ["a"])?.env)).toBe("work");
-    expect(nameOf(start("c", null, ["b"])?.env)).toBe("personal");
+    expect(nameOf(start("a"))).toBe("personal");
+    expect(nameOf(start("b", null, ["a"]))).toBe("work");
+    expect(nameOf(start("c", null, ["b"]))).toBe("personal");
     // Its session is on personal, so it waits for a place there.
     expect(start("d", "a", ["b", "c"])).toBeNull();
-    expect(nameOf(start("d", "a", ["b"])?.env)).toBe("personal");
+    expect(nameOf(start("d", "a", ["b"]))).toBe("personal");
   });
 
   it("holds new agents when it's the only one", () => {
@@ -165,10 +166,10 @@ describe("stopping an agent", () => {
     expect(start("p2", "p1")).toEqual(full);
     // A retry has no session to carry on.
     random = 0;
-    expect(nameOf(start("p2")?.env)).toBe("work");
+    expect(nameOf(start("p2"))).toBe("work");
     clock = NOW + HOUR;
     random = 0.99;
-    expect(nameOf(start("p2", "p1")?.env)).toBe("personal");
+    expect(nameOf(start("p2", "p1"))).toBe("personal");
   });
 
   it("uses each subscription's own max for each limit", () => {
