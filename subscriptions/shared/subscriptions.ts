@@ -41,8 +41,38 @@ export interface State {
   subscriptions: SubscriptionView[];
 }
 
-const NAMES: Record<LimitName, string> = { five_hour: "5-hour", weekly: "weekly" };
-const LIMIT_NAMES = Object.keys(NAMES) as LimitName[];
+/** What the file sets for one subscription. Null is unset: the default for a max, or no limit on agents. */
+export interface OwnLimits {
+  max: Record<LimitName, number | null>;
+  max_agents: number | null;
+}
+
+/** `subscriptions.yaml` as the page edits it. */
+export interface FileView {
+  path: string;
+  /** Null without a file. */
+  content: string | null;
+  /** The maxes for subscriptions without their own. */
+  defaults: PerLimit;
+  /** By name. Empty if the file is wrong, as then only its text can be edited. */
+  limits: Record<string, OwnLimits>;
+}
+
+/** Saves the whole file, if it still holds `base`. */
+export interface SaveFileRequest {
+  content: string;
+  base: string | null;
+}
+
+/** Saves one subscription's limits, if the file still sets `base` for it. */
+export interface SaveLimitsRequest {
+  name: string;
+  limits: OwnLimits;
+  base: OwnLimits;
+}
+
+export const NAMES: Record<LimitName, string> = { five_hour: "5-hour", weekly: "weekly" };
+export const LIMIT_NAMES = Object.keys(NAMES) as LimitName[];
 
 /** The percentage used now, which is none once the limit has reset. */
 const usedNow = ({ used, resets_at }: LimitWindow, now: number): number => (resets_at !== null && Date.parse(resets_at) <= now ? 0 : used);

@@ -1,5 +1,4 @@
-// The subscriptions agents run on: those in `subscriptions.yaml` in AOP_HOME. Only a human edits it, and no
-// route changes it, so nothing that reaches the API can choose what agents are launched with.
+// The subscriptions agents run on: those in `subscriptions.yaml` in AOP_HOME. `file.ts` saves the page's edits.
 
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -9,7 +8,7 @@ import { z } from "zod";
 import type { PerLimit } from "../shared/subscriptions.js";
 import { aopHome } from "./store.js";
 
-const DEFAULT_MAX = 95;
+export const DEFAULT_MAX = 95;
 
 /** No shell reads these, so `~` is expanded here. */
 const expandHome = (text: string): string => (/^~[\\/]/.test(text) ? join(homedir(), text.slice(2)) : text);
@@ -74,10 +73,15 @@ export interface Config {
 /** Zod keeps why a key was refused inside its issue. */
 const reasonOf = (issue: z.core.$ZodIssue): string => (issue.code === "invalid_key" ? (issue.issues[0]?.message ?? issue.message) : issue.message);
 
-function settingsFrom(text: string): Settings {
+/** What the file sets, without the defaults for maxes. Throws, saying why, if it's wrong. */
+export function parseSource(text: string): z.output<typeof schema> {
   const parsed = schema.safeParse(parse(text) ?? {});
   if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${reasonOf(issue)}`).join("; "));
-  const { max, weights, subscriptions } = parsed.data;
+  return parsed.data;
+}
+
+function settingsFrom(text: string): Settings {
+  const { max, weights, subscriptions } = parseSource(text);
   return {
     weights,
     subscriptions: subscriptions.map(({ command = null, max_agents = null, ...one }) => ({
@@ -92,9 +96,11 @@ function settingsFrom(text: string): Settings {
   };
 }
 
+export const configPath = (home: string = aopHome()): string => join(home, "subscriptions.yaml");
+
 /** Reads the file again whenever it changes, so an edit applies without a restart. */
 export function createConfig(home: string = aopHome()): () => Config {
-  const path = join(home, "subscriptions.yaml");
+  const path = configPath(home);
   let seen = "";
   let config: Config = { path, problem: null, settings: null };
   return () => {
