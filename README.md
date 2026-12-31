@@ -9,6 +9,7 @@ AOP extensions, one per folder. Each folder's name is the extension's name.
 - [retry-at](retry-at/): restart every failed agent at the times you queue, such as when a rate limit resets.
 - [script-nodes](script-nodes/): nodes that run a script on a timer, which can create child nodes, such as when main breaks.
 - [subscriptions](subscriptions/): share agents out between several Claude and Codex subscriptions, and stop them before a limit you set.
+- [tailscale](tailscale/): open AOP on your phone, or any device on your tailnet, through Tailscale.
 
 List each one you want in `config.yaml`, then restart `aop serve`:
 
@@ -21,4 +22,5 @@ extensions:
   - ~/aop-extensions/retry-at
   - ~/aop-extensions/script-nodes
   - ~/aop-extensions/subscriptions
+  - ~/aop-extensions/tailscale
 ```
