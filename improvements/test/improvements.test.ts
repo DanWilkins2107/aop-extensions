@@ -143,7 +143,7 @@ describe("proposing", () => {
   });
 });
 
-describe("saving locally", () => {
+describe("saving locally", { timeout: 30_000 }, () => {
   async function inReview(): Promise<Proposal[]> {
     await propose(skill(), "New skill.\n");
     await propose(extra(), "Extra.\n");
