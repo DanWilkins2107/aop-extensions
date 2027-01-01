@@ -1,8 +1,8 @@
 // The subscriptions page: a card each, with its live use and the limits you'd change often, then the
 // whole file as text for everything else.
 
+import type { ExtensionPageProps } from "@aop/web";
 import { type FormEvent, useState } from "react";
-import { Link } from "react-router-dom";
 import {
   type FileView,
   LIMIT_NAMES,
@@ -235,14 +235,11 @@ function Loaded({ state, file, now, reload }: { state: State; file: FileView; no
   );
 }
 
-export function SubscriptionsPage() {
+export function SubscriptionsPage({ HomeTabs }: ExtensionPageProps) {
   const { data, error, now, reload } = usePolled(load);
   return (
     <div className="page page-narrow">
-      <nav className="breadcrumb">
-        <Link to="/">Projects</Link>
-      </nav>
-      <h1 className="settings-title">Subscriptions</h1>
+      <HomeTabs action={null} />
       <Problem text={error} />
       {data === null && error === null ? <p className="muted">Loading…</p> : null}
       {data === null ? null : <Loaded {...data} now={now} reload={reload} />}
