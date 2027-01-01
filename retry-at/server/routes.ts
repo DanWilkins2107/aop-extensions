@@ -28,7 +28,7 @@ export function routes(store: Store, restarter: Restarter, now: () => number = D
         const time = typeof at === "string" ? Date.parse(at) : NaN;
         if (Number.isNaN(time)) return refuse(c, "at must be a time, such as 2026-12-20T14:00:00Z");
         if (time <= now()) return refuse(c, "Pick a time in the future");
-        restarter.add(new Date(time).toISOString(), new URL(c.req.url).origin);
+        restarter.add(new Date(time).toISOString());
         return c.json(current());
       },
     },
@@ -38,7 +38,7 @@ export function routes(store: Store, restarter: Restarter, now: () => number = D
       version: 1,
       handler: async (c) => {
         try {
-          await restarter.restartNow(new URL(c.req.url).origin);
+          await restarter.restartNow();
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           return c.json({ error: { code: "unreachable", message: `Couldn't list the failed nodes: ${reason}` } }, 502);

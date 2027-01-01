@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Aop, httpAop, ownServer } from "../server/aop.js";
+import { type Aop, localAop } from "../server/aop.js";
 import { createRestarter, type Restarter } from "../server/restarter.js";
 import { routes } from "../server/routes.js";
 import { createStore, type Store } from "../server/store.js";
@@ -23,7 +23,7 @@ const now = () => clock;
 
 const fakeAop = (): Aop => ({
   failed: async () => failed,
-  retry: async (_base, node) => {
+  retry: async (node) => {
     if (node === "moved") throw new Error('Can\'t retry: the node is at "implement", not failed');
     retried.push(node);
   },
@@ -65,7 +65,7 @@ describe("routes", () => {
     await add("2026-12-20T03:00:00Z");
     const again = await add("2026-12-20T03:00:00Z");
     expect(await again.json()).toEqual({ times: [THREE, FOUR] });
-    expect(store.get()).toEqual({ times: [THREE, FOUR], origin: ORIGIN });
+    expect(store.get()).toEqual({ times: [THREE, FOUR] });
 
     const removed = await call("DELETE", `/restarts/${encodeURIComponent(THREE)}`);
     expect(await removed.json()).toEqual({ times: [FOUR] });
@@ -102,8 +102,8 @@ describe("routes", () => {
 
 describe("restarter", () => {
   it("retries every failed node once at each queued time", async () => {
-    store.add(THREE, ORIGIN);
-    store.add(FOUR, ORIGIN);
+    store.add(THREE);
+    store.add(FOUR);
     const restarter = restarterFor();
     failed = ["a", "moved", "b"];
 
@@ -125,8 +125,8 @@ describe("restarter", () => {
   });
 
   it("retries once after AOP starts for all the times missed while it was down", async () => {
-    store.add(THREE, ORIGIN);
-    store.add(FOUR, ORIGIN);
+    store.add(THREE);
+    store.add(FOUR);
     clock = Date.parse(FOUR) + 1;
     failed = ["a"];
     vi.useFakeTimers();
@@ -143,7 +143,7 @@ describe("restarter", () => {
   });
 
   it("keeps a due time queued while AOP can't be reached", async () => {
-    store.add(THREE, ORIGIN);
+    store.add(THREE);
     clock = Date.parse(THREE);
     await restarterFor({ ...fakeAop(), failed: async () => Promise.reject(new Error("connection refused")) }).tick();
     expect(warnings).toEqual(["couldn't reach AOP: connection refused"]);
@@ -151,8 +151,15 @@ describe("restarter", () => {
   });
 });
 
-describe("httpAop", () => {
-  afterEach(() => vi.unstubAllGlobals());
+describe("localAop", () => {
+  it("keeps due times queued until the app is ready", async () => {
+    store.add(THREE);
+    const failed = vi.fn(async () => []);
+    const waiting = createRestarter(store, { aop: { ...fakeAop(), failed }, ready: () => false, now: () => Date.parse(THREE) });
+    await waiting.tick();
+    expect(failed).not.toHaveBeenCalled();
+    expect(store.get().times).toEqual([THREE]);
+  });
 
   it("lists the failed nodes of every project", async () => {
     const api = new Hono();
@@ -160,17 +167,8 @@ describe("httpAop", () => {
     api.get("/api/projects/one/nodes", (c) => c.json([{ id: "a", stage: "failed" }, { id: "b", stage: "implement" }]));
     api.get("/api/projects/two/nodes", (c) => c.json([{ id: "c", stage: "done" }, { id: "d", stage: "failed" }]));
     api.notFound((c) => c.json({ error: { message: "No such route" } }, 404));
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => api.request(url, init));
+    const client = localAop({ ready: () => true, fetch: async (path, init) => api.request(path, init) });
 
-    expect(await httpAop.failed(ORIGIN)).toEqual(["a", "d"]);
-  });
-});
-
-describe("ownServer", () => {
-  it("reads this process's server address, and no other's", () => {
-    writeFileSync(join(root, "server.json"), JSON.stringify({ pid: process.pid, url: "http://127.0.0.1:4317" }));
-    expect(ownServer(root)).toBe("http://127.0.0.1:4317");
-    writeFileSync(join(root, "server.json"), JSON.stringify({ pid: process.pid + 1, url: "http://127.0.0.1:4317" }));
-    expect(ownServer(root)).toBeNull();
+    expect(await client.failed()).toEqual(["a", "d"]);
   });
 });

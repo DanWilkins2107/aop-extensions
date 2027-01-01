@@ -12,8 +12,7 @@ const OVERDUE_MS = 5_000;
 export interface RestarterOptions {
   aop: Aop;
   now?: () => number;
-  /** This process's own AOP address, preferred to the one saved with the queue. */
-  server?: () => string | null;
+  ready?: () => boolean;
   warn?: (text: string) => void;
 }
 
@@ -22,14 +21,13 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 export function createRestarter(store: Store, options: RestarterOptions) {
   const { aop } = options;
   const now = options.now ?? Date.now;
-  const server = options.server ?? (() => null);
   const warn = options.warn ?? ((text: string) => console.warn(`retry-at: ${text}`));
   let timer: NodeJS.Timeout | null = null;
 
-  async function retryAll(base: string, nodes: readonly string[]): Promise<void> {
+  async function retryAll(nodes: readonly string[]): Promise<void> {
     for (const node of nodes) {
       try {
-        await aop.retry(base, node);
+        await aop.retry(node);
       } catch (error) {
         warn(`couldn't retry node ${node}: ${messageOf(error)}`);
       }
@@ -38,20 +36,19 @@ export function createRestarter(store: Store, options: RestarterOptions) {
 
   /** If any times are due, takes them off the queue and retries the failed nodes once, however many there are. */
   async function tick(): Promise<void> {
-    const { times, origin } = store.get();
+    const { times } = store.get();
     const due = times.filter((at) => Date.parse(at) <= now());
-    if (due.length === 0) return;
-    const base = server() ?? origin;
+    if (due.length === 0 || options.ready?.() === false) return;
     let failed: string[];
     try {
-      failed = await aop.failed(base);
+      failed = await aop.failed();
     } catch (error) {
       // Still queued, so it's tried again on the next tick.
       warn(`couldn't reach AOP: ${messageOf(error)}`);
       return;
     }
     store.remove(due);
-    await retryAll(base, failed);
+    await retryAll(failed);
   }
 
   /** Sets the timer for the next tick, replacing any. */
@@ -70,12 +67,11 @@ export function createRestarter(store: Store, options: RestarterOptions) {
     tick,
     arm,
     /** Retries every failed node straight away, leaving the queue alone. Throws if AOP can't be reached. */
-    async restartNow(origin: string): Promise<void> {
-      const base = server() ?? origin;
-      await retryAll(base, await aop.failed(base));
+    async restartNow(): Promise<void> {
+      await retryAll(await aop.failed());
     },
-    add(at: string, origin: string): void {
-      store.add(at, origin);
+    add(at: string): void {
+      store.add(at);
       arm();
     },
     remove(at: string): void {

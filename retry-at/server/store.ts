@@ -13,15 +13,13 @@ export function aopHome(env: NodeJS.ProcessEnv = process.env): string {
 export interface Queue {
   /** When failed agents restart, as ISO times in UTC, soonest first. */
   times: string[];
-  /** The AOP address to call if the server's own record is missing. */
-  origin: string;
 }
 
 export function createStore(root: string = join(aopHome(), "ext-data", "retry-at")) {
   const file = join(root, "restarts.json");
 
   const get = (): Queue => {
-    if (!existsSync(file)) return { times: [], origin: "" };
+    if (!existsSync(file)) return { times: [] };
     return JSON.parse(readFileSync(file, "utf8")) as Queue;
   };
   const set = (queue: Queue): void => {
@@ -33,8 +31,8 @@ export function createStore(root: string = join(aopHome(), "ext-data", "retry-at
   return {
     get,
     /** Queues `at`. A time already queued stays queued once. */
-    add(at: string, origin: string): void {
-      set({ times: [...new Set([...get().times, at])].sort(), origin });
+    add(at: string): void {
+      set({ times: [...new Set([...get().times, at])].sort() });
     },
     remove(times: readonly string[]): void {
       const queue = get();
