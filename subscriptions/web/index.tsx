@@ -1,8 +1,8 @@
 // Each subscription in the top bar, beside the agent limit: how much of its limits is used, or when a full
-// one resets. They lead to the subscriptions page.
+// one resets. They lead to the subscriptions page, as does its tab on the home page.
 
 import type { ComponentType } from "react";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { BASE, label, type State, tooltip } from "../shared/subscriptions.js";
 import { send, usePolled } from "./api.js";
 import { SubscriptionsPage } from "./page.js";
@@ -44,6 +44,20 @@ function AgentLimitWithSubscriptions({ Original, ...props }: { Original: Compone
   );
 }
 
-export default [{ id: "aop.common.AgentLimit", version: 1, component: AgentLimitWithSubscriptions }];
+function TabsWithSubscriptions({ Original }: { Original: ComponentType<object> }) {
+  return (
+    <>
+      <Original />
+      <NavLink to={BASE} className={({ isActive }) => `home-tab${isActive ? " home-tab-active" : ""}`}>
+        Subscriptions
+      </NavLink>
+    </>
+  );
+}
+
+export default [
+  { id: "aop.common.AgentLimit", version: 1, component: AgentLimitWithSubscriptions },
+  { id: "aop.common.ExtraHomeTabs", version: 1, component: TabsWithSubscriptions },
+];
 
 export const pages = [{ path: "/", component: SubscriptionsPage }];

@@ -7,7 +7,7 @@ An AOP extension that shares agents out between several Claude and Codex subscri
 - **At the max** (95% unless you change it): its agents stop and their nodes fail, as do any waiting to carry on a session there. **Retry** starts a new session on any subscription with room, and [retry-at](../retry-at/) can do that for you after the reset. New agents use the others, or wait if none has room.
 - **Agents at once:** `max_agents` caps how many run on a subscription, within AOP's own agent limit. Past it, new agents use the others or wait, and one with a session there waits for a place. Lowering it stops none.
 - **Top bar:** each subscription's 5-hour and weekly use, such as `work 44% / 33%`, or when a full one resets. Hover for the detail, or click for the page.
-- **Page:** each subscription's use, with its maxes and `max_agents` to edit, then `subscriptions.yaml` as text for everything else. Comments are kept, except one on a setting you clear.
+- **Subscriptions tab** on the home page: each subscription's use, with its maxes and `max_agents` to edit, then `subscriptions.yaml` as text for everything else. Comments are kept, except one on a setting you clear.
 
 ## Set up
 1. Clone `aop-extensions` and list this folder in `config.yaml`:
