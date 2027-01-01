@@ -110,6 +110,15 @@ describe("starting an agent", () => {
     expect(picks.filter((name) => name === "personal")).toHaveLength(60);
   });
 
+  it("multiplies room by size, which is 1 unless set", { timeout: 60_000 }, () => {
+    configure("subscriptions:\n  - { name: personal, size: 4 }\n  - { name: work, env: { CLAUDE_CONFIG_DIR: x } }\n");
+    const picks = Array.from({ length: 100 }, (_, i) => {
+      random = i / 100;
+      return nameOf(start(`r${i}`));
+    });
+    expect(picks.filter((name) => name === "personal")).toHaveLength(80);
+  });
+
   it("skips one with either limit at its max, and holds agents when all are", () => {
     configure(TWO_CLAUDES);
     measured([10, 95], [10, 10]);

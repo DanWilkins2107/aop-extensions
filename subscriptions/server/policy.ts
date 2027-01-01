@@ -81,15 +81,17 @@ export function createPolicy({ config, store, readCodex, now = Date.now, random 
     return why === null ? null : { fail: `Subscription "${name}" is full: ${why}. Retry starts a new session, on any subscription with room.` };
   }
 
-  /** One at random, in proportion to the room each has, or null if none has any. */
+  /** One at random, in proportion to each one's size times its room, or null if none has room. */
   function pick(candidates: Subscription[], weights: Settings["weights"]): Subscription | null {
-    const rooms = candidates.map((one) => ({ one, room: room(store.limitsOf(one.name), { max: one.max, weights }, now()) })).filter((each) => each.room > 0);
-    let left = random() * rooms.reduce((sum, each) => sum + each.room, 0);
-    for (const each of rooms) {
-      left -= each.room;
+    const shares = candidates
+      .map((one) => ({ one, share: one.size * room(store.limitsOf(one.name), { max: one.max, weights }, now()) }))
+      .filter((each) => each.share > 0);
+    let left = random() * shares.reduce((sum, each) => sum + each.share, 0);
+    for (const each of shares) {
+      left -= each.share;
       if (left < 0) return each.one;
     }
-    return rooms.at(-1)?.one ?? null;
+    return shares.at(-1)?.one ?? null;
   }
 
   const agents: Required<AgentPolicy> = {

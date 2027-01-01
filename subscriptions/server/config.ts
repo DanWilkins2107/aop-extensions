@@ -29,6 +29,7 @@ const subscription = z
         z.union([z.string(), z.number(), z.boolean()]).transform((raw) => expandHome(String(raw))),
       )
       .default({}),
+    size: z.number().positive().default(1),
     max: maxes,
     max_agents: z.number().int().min(0).optional(),
   })
@@ -52,6 +53,8 @@ export interface Subscription {
   /** Null for AOP's own `agent_session_command`. */
   command: string | null;
   env: Record<string, string>;
+  /** How big its plan is next to the others. */
+  size: number;
   max: PerLimit;
   /** The most agents to run on it at once, or null for no limit but AOP's own. */
   max_agents: number | null;

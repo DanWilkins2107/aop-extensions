@@ -2,7 +2,8 @@
 
 An AOP extension that shares agents out between several Claude and Codex subscriptions, and stops them before they use up a limit you want for yourself.
 
-- **Choosing:** each time an agent starts, a subscription is picked at random in proportion to its room. With 60% left on one and 40% on another, the first gets about 6 agents in 10.
+- **Choosing:** each time an agent starts, a subscription is picked at random in proportion to its room times its `size`. With 60% left on one and 40% on another the same size, the first gets about 6 agents in 10.
+- **Size:** limits are percentages, so they don't show that one plan is bigger than another. With `size: 5` on one and the default 1 on another, the first gets 5 agents in 6 while their room is equal.
 - **Room:** the average of what's left before your max on the 5-hour and weekly limits. Either one at its max rules the subscription out.
 - **At the max** (95% unless you change it): its agents stop and their nodes fail, as do any waiting to carry on a session there. **Retry** starts a new session on any subscription with room, and [retry-at](../retry-at/) can do that for you after the reset. New agents use the others, or wait if none has room.
 - **Agents at once:** `max_agents` caps how many run on a subscription, within AOP's own agent limit. Past it, new agents use the others or wait, and one with a session there waits for a place. Lowering it stops none.
@@ -24,6 +25,7 @@ An AOP extension that shares agents out between several Claude and Codex subscri
    weights: { five_hour: 50, weekly: 50 }  # how much each limit counts towards the room
    subscriptions:
      - name: personal
+       size: 5  # its plan is 5 times the others', which are 1
        max: { five_hour: 80, weekly: 90 }
      - name: work
        env: { CLAUDE_CONFIG_DIR: ~/.claude-work }
