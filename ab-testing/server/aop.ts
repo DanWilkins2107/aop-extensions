@@ -1,6 +1,7 @@
 // What the extension reads from AOP: its own API, and the start of a run's log.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync } from "node:fs";
+import type { ServerApi } from "@aop/server";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { aopHome } from "./config.js";
 
@@ -36,18 +37,6 @@ export interface Aop {
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-/** The address of the AOP server running in this process, from the record it keeps, or null until it's listening. */
-function ownServer(home: string): string | null {
-  const file = join(home, "server.json");
-  if (!existsSync(file)) return null;
-  try {
-    const holder = JSON.parse(readFileSync(file, "utf8")) as { pid?: unknown; url?: unknown };
-    return holder.pid === process.pid && typeof holder.url === "string" ? holder.url : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Read from the log's first line, which AOP writes before it launches the agent. No route gives it. */
 export function nodeOfRun(run: string, home: string = aopHome()): string | null {
   const file = join(home, "logs", `${run}.log`);
@@ -63,12 +52,10 @@ export function nodeOfRun(run: string, home: string = aopHome()): string | null 
   return logged === run && node !== undefined ? node : null;
 }
 
-export function httpAop(home: string = aopHome()): Aop {
+export function localAop(api: ServerApi, home: string = aopHome()): Aop {
   /** Null for a 404. */
   async function get<T>(path: string): Promise<T | null> {
-    const base = ownServer(home);
-    if (base === null) throw new Error("AOP isn't listening yet");
-    const response = await fetch(`${base}/api${path}`);
+    const response = await api.fetch(`/api${path}`);
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`AOP answered ${response.status}`);
     return (await response.json()) as T;

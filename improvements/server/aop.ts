@@ -1,8 +1,6 @@
 // The calls the extension makes to AOP's own API.
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { aopHome } from "./config.js";
+import type { ServerApi } from "@aop/server";
 
 /** The parts of AOP's node the extension reads. */
 export interface AopNode {
@@ -41,24 +39,10 @@ export interface Aop {
   finish(node: string): Promise<void>;
 }
 
-/** The address of the AOP server running in this process, from the record it keeps, or null until it's listening. */
-function ownServer(home: string = aopHome()): string | null {
-  const file = join(home, "server.json");
-  if (!existsSync(file)) return null;
-  try {
-    const holder = JSON.parse(readFileSync(file, "utf8")) as { pid?: unknown; url?: unknown };
-    return holder.pid === process.pid && typeof holder.url === "string" ? holder.url : null;
-  } catch {
-    return null;
-  }
-}
-
-export function httpAop(server: () => string | null = ownServer): Aop {
+export function localAop(api: ServerApi): Aop {
   /** Null for a 404. */
   async function call<T>(method: string, path: string, body?: unknown): Promise<T | null> {
-    const base = server();
-    if (base === null) throw new Error("AOP isn't listening yet");
-    const response = await fetch(`${base}/api${path}`, {
+    const response = await api.fetch(`/api${path}`, {
       method,
       ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     });
